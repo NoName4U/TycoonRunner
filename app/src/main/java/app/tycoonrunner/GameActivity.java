@@ -71,7 +71,7 @@ public class GameActivity extends Activity implements Choreographer.FrameCallbac
         l.postDelayed(() -> { frame.removeView(l); popup = null; announce(); }, 5000);
     }
     @Override protected void onStop() { super.onStop(); onScreen = false; placeKeyboard(); if (time != null) { time.stop(); time = null; } if (web != null) { web.onPause(); web.pauseTimers(); } }
-    @Override protected void onStart() { super.onStart(); onScreen = true; placeKeyboard(); if (web != null) { countTime(); web.resumeTimers(); web.onResume(); } }
+    @Override protected void onStart() { super.onStart(); onScreen = true; chooseKeyboard(); placeKeyboard(); if (web != null) { countTime(); web.resumeTimers(); web.onResume(); } }
     @Override protected void onDestroy() { typing = null; placeKeyboard(); if (current == this) current = null; if (web != null) { ((ViewGroup) web.getParent()).removeView(web); web.resumeTimers(); web.destroy(); web = null; } super.onDestroy(); }
     @Override public void onBackPressed() { js(keyboard != null ? "__typed()" : "__back()"); }
     void js(String s) { if (web != null) web.evaluateJavascript(s, null); }
@@ -146,6 +146,12 @@ public class GameActivity extends Activity implements Choreographer.FrameCallbac
         @Override public void caret(int at) { js("__caret(" + at + ")"); }
         @Override public void done() { js("__typed()"); }
     };
+    /** While the app's own keyboard is in use, this window has nothing to do with Android's, so that can't open here. */
+    void chooseKeyboard() { int f = WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM; if (MainActivity.ownKeyboard(this)) {
+            if (web != null) ((android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(web.getWindowToken(), 0);
+            getWindow().addFlags(f);
+        } else { getWindow().clearFlags(f); js("window.__typed&&__typed()"); }
+    }
     private void typing(String s) { if (web == null) return; try { typing = "null".equals(s) ? null : new JSONObject(s); } catch (JSONException e) { typing = null; } placeKeyboard(); }
     /** On the free screen when that is the lower one, as thumbs rest there. Otherwise over the game. Also called when the free screen comes or goes. */
     void placeKeyboard() {

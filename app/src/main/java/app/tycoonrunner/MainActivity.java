@@ -172,7 +172,7 @@ public class MainActivity extends Screen implements DisplayManager.DisplayListen
     }
     private void group(LinearLayout to, String t) { TextView v = bold(t, 14, ORANGE); v.setPadding(dp(10), dp(16), 0, dp(4)); to.addView(v); }
     private void item(LinearLayout to, String t, String note, Boolean on, Runnable r) { to.addView(row(t, note, on, "", () -> { if (!busy) r.run(); }), wide()); to.addView(rule()); }
-    private void flip(String key, boolean was, String on, String off) { settings.edit().putBoolean(key, !was).apply(); draw(); tell((was ? off : on) + (playing() && !key.equals("cloud") && !key.equals("other") && !key.equals("keyboard") ? " This starts the next time you open the game." : "")); }
+    private void flip(String key, boolean was, String on, String off) { settings.edit().putBoolean(key, !was).apply(); if (key.equals("keyboard") && GameActivity.current != null) GameActivity.current.chooseKeyboard(); draw(); tell((was ? off : on) + (playing() && !key.equals("cloud") && !key.equals("other") && !key.equals("keyboard") ? " This starts the next time you open the game." : "")); }
 
     private void achievements() {
         ProgressBar p = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal); p.setMax(achieved.items.size()); p.setProgress(achieved.unlocked()); p.setProgressTintList(android.content.res.ColorStateList.valueOf(GREEN)); p.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(0xFFBFB2A3)); p.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO); list.addView(p, gap(8));
