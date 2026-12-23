@@ -1,0 +1,53 @@
+# Publishes a release whenever main has a versionName that hasn't been released yet.
+# Needs the repository secret SIGNING_KEY: base64 of a tar.gz with app/sideload.keystore and keystore.properties.
+name: Release
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+concurrency: release
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: plan
+        name: Is there a new version?
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+        run: |
+          v=$(sed -nE "s/.*versionName '([0-9.]+)'.*/\1/p" app/build.gradle)
+          test -n "$v"
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          if gh release list --limit 200 --json tagName --jq '.[].tagName' | grep -qxF "v$v"; then echo "v$v is already released."
+          elif [ "$GITHUB_REF" != refs/heads/main ]; then echo "Releases are only made from main."
+          elif [ -z "$SIGNING_KEY" ]; then echo "::warning::v$v was not released: add the SIGNING_KEY secret, then run this workflow again."
+          else echo "go=yes" >> "$GITHUB_OUTPUT"; fi
+      - if: steps.plan.outputs.go
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - if: steps.plan.outputs.go
+        name: Build and check the signature
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+          # Android refuses updates signed with any other key.
+          CERT: 29ddadbe912ca87bffb13c8254d9fd0552b56496509aecc7b32020be347344a3
+        run: |
+          printf %s "$SIGNING_KEY" | base64 -di | tar -xz app/sideload.keystore keystore.properties
+          ./gradlew --console=plain assembleRelease
+          rm -f app/sideload.keystore keystore.properties
+          mv app/build/outputs/apk/release/app-release.apk "TycoonRunner-${{ steps.plan.outputs.version }}.apk"
+          signer=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner
+          "$signer" verify --print-certs TycoonRunner-*.apk | grep -q "SHA-256 digest: $CERT"
+      - if: steps.plan.outputs.go
+        name: Publish
+        run: gh release create "v$V" "TycoonRunner-$V.apk" --title "Tycoon Runner $V" --notes-file RELEASE_NOTES.md --target "$GITHUB_SHA"
+        env:
+          V: ${{ steps.plan.outputs.version }}

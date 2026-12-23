@@ -28,12 +28,12 @@ The PC game is HTML and JavaScript. `GameActivity` serves the imported folder to
 - A Java `null` from the bridge reaches JavaScript as `undefined`. Test with `== null`.
 
 ## Build
-`gradle assembleRelease` with the Android SDK (platform 35) and JDK 17+.
+`./gradlew assembleRelease` with the Android SDK (platform 35) and JDK 17+.
 
 Official builds are signed with a key that isn't in this repo (`app/sideload.keystore` and `keystore.properties`).
 Builds signed with another key can't install over an official one, and uninstalling deletes saves, so back them up first.
 
-To release: raise `versionCode` and `versionName`, build, then publish a GitHub release tagged `v<versionName>` with the APK attached.
+To release: raise `versionCode` and `versionName`, rewrite `RELEASE_NOTES.md`, and push to `main`. GitHub Actions builds, signs and publishes it.
 
 ## Tests
 - `DeviceCheck` (androidTest): imports a real copy, then plays through the WebView. The import and PC save steps have passed on an Android 14 emulator.
