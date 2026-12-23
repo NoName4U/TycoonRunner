@@ -20,7 +20,7 @@ import org.json.*;
 public class GameActivity extends Activity implements Choreographer.FrameCallback {
     static GameActivity current;
     static final String TAG = "TycoonRunner", HOST = "appassets.androidplatform.net", ORIGIN = "https://" + HOST; // reserved by Google for in-app content
-    private Store store; WebView web; private CursorView cursor; private PlayTime time;
+    private Store store; WebView web; private CursorView cursor; private PlayTime time; private final PlayTime.Earned earned = new PlayTime.Earned();
     private float lx, ly, rx, ry, hatX, hatY, cx, cy; private boolean held, ticking; private long last, downAt;
 
     @Override protected void onCreate(Bundle b) {
@@ -52,8 +52,8 @@ public class GameActivity extends Activity implements Choreographer.FrameCallbac
     @Override protected void onPause() { super.onPause(); release(); lx = ly = rx = ry = 0; }
     /** Only while the game is on screen. */
     private void countTime() {
-        SteamAccount account = new SteamAccount(this); if (time != null || !account.saved() || !MainActivity.hoursOn(this)) return;
-        time = new PlayTime(() -> { Steam.Account a = account.load(); if (a == null) throw new Steam.SignInExpired("not signed in"); Steam s = Steam.connect(); try { s.logOn(a, MainActivity.device(), true); return s; } catch (IOException | RuntimeException e) { s.close(); throw e; } }, store::log);
+        SteamAccount account = new SteamAccount(this); if (time != null || !account.saved()) return;
+        time = new PlayTime(() -> { Steam.Account a = account.load(); if (a == null) throw new Steam.SignInExpired("not signed in"); Steam s = Steam.connect(); try { s.logOn(a, MainActivity.device(), true); return s; } catch (IOException | RuntimeException e) { s.close(); throw e; } }, MainActivity.hoursOn(this), earned, id -> runOnUiThread(() -> js("__achieved('" + id + "')")), store::log);
     }
     @Override protected void onStop() { super.onStop(); if (time != null) { time.stop(); time = null; } if (web != null) { web.onPause(); web.pauseTimers(); } }
     @Override protected void onStart() { super.onStart(); if (web != null) { countTime(); web.resumeTimers(); web.onResume(); } }
@@ -106,6 +106,8 @@ public class GameActivity extends Activity implements Choreographer.FrameCallbac
         @JavascriptInterface public boolean remove(String p) { File f = store.resolve(p); return f != null && !f.equals(store.game) && f.delete(); }
         @JavascriptInterface public boolean rename(String a, String b) { File f = store.resolve(a), t = store.resolve(b); return f != null && t != null && f.renameTo(t); }
         @JavascriptInterface public void openUrl(String u) { runOnUiThread(() -> external(u)); }
+        /** The page hears back through __achieved once Steam has it. */
+        @JavascriptInterface public void achieve(String id) { if (id != null && id.matches("[A-Za-z0-9_]{1,64}")) earned.add(id); }
         @JavascriptInterface public void quit() {
             boolean upload = MainActivity.cloudOn(GameActivity.this) && new SteamAccount(GameActivity.this).saved() && MainActivity.cloud(store).pending();
             runOnUiThread(() -> { if (upload) startActivity(new Intent(GameActivity.this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); finishAndRemoveTask(); });

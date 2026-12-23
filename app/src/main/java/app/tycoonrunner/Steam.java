@@ -41,6 +41,7 @@ final class Steam implements Closeable {
     final OkHttpClient http = new OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build();
     final SteamClient client; private final CallbackManager callbacks; private final Thread pump;
     private final CompletableFuture<Void> connected = new CompletableFuture<>(); private final CompletableFuture<EResult> loggedOn = new CompletableFuture<>();
+    final Achievements.Replies stats = new Achievements.Replies();
     private volatile CompletableFuture<?> waiting; private volatile boolean open = true; private int tries; private volatile Throwable failure; private volatile boolean gone, elsewhere;
 
     static Steam connect() throws IOException {
@@ -51,7 +52,7 @@ final class Steam implements Closeable {
     }
     private Steam() {
         client = new SteamClient(SteamConfiguration.create(b -> { b.withHttpClient(http); b.withProtocolTypes(ProtocolTypes.WEB_SOCKET); b.withConnectionFactory((c, t) -> new Socket(http, e -> failure = e)); }));
-        callbacks = new CallbackManager(client);
+        client.addHandler(stats); callbacks = new CallbackManager(client);
         callbacks.subscribe(ConnectedCallback.class, c -> connected.complete(null));
         callbacks.subscribe(DisconnectedCallback.class, c -> {
             if (open && !connected.isDone() && ++tries < 8) { client.connect(); return; } // JavaSteam remembers which servers failed

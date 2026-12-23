@@ -68,10 +68,13 @@
   var gui = { Window: { get: function () { return win; } }, Shell: { openExternal: function (u) { B.openUrl(String(u)); } }, App: { argv: [], manifest: {}, closeAllWindows: function () { B.quit(); }, quit: function () { B.quit(); } } };
 
   // No Steam yet. "Cloud" reads return the local save, so the game never sees a conflict.
-  // Achievements are deliberately never confirmed: the game keeps them queued and retries every launch.
+  // An achievement is confirmed only once Steam has it. Until then the game keeps it and sends it again when a save is loaded.
+  // Marked by name: when the game sends several at once, its own callbacks all mark the last of them.
+  var achieved = {};
+  window.__achieved = function (id) { var f = achieved[id], A = window.Achievements; delete achieved[id]; if (A && A.achievedOnSteam) A.achievedOnSteam(id); else if (f) f(); };
   var steam = {
     initAPI: function () { return true; }, getSteamId: function () { return { isValid: 0, accountId: 0 }; }, getCurrentGameLanguage: function () { return 'english'; },
-    activateAchievement: noop,
+    activateAchievement: function (id, ok) { achieved[id] = ok; B.achieve(String(id)); },
     saveTextToFile: function (f, t, ok) { setTimeout(function () { if (ok) ok(); }); },
     readTextFromFile: function (f, ok, err) { setTimeout(function () { var v = api.getItem(f); if (v !== null) ok(v); else if (f === 'general') ok('{}'); else if (err) err('No such file'); }); },
     isCloudEnabled: function () { return false; }, isCloudEnabledForUser: function () { return false; }, enableCloud: noop, getCloudQuota: noop,

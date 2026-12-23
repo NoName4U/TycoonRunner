@@ -4,16 +4,21 @@ import in.dragonbra.javasteam.base.ClientMsgProtobuf;
 import in.dragonbra.javasteam.enums.*;
 import in.dragonbra.javasteam.protobufs.steamclient.SteammessagesClientserver.CMsgClientGamesPlayed;
 import java.io.*;
+import java.util.*;
 import java.util.function.Consumer;
 
 /**
- * Tells Steam the game is running, so it counts the hours. Runs from {@code new} until {@link #stop}, reconnecting when the connection drops.
+ * The game's link to Steam while it plays: tells Steam it is running, so the hours count, and unlocks achievements. Runs from {@code new} until {@link #stop}, reconnecting when the connection drops.
  * Steam signs an account off if it plays in two places, so this waits while the account is playing somewhere else. No Android code.
  */
 final class PlayTime {
     interface SignIn { Steam open() throws IOException; }
+    /** Achievements the game has awarded and Steam hasn't confirmed. Outlives one of these, since the game can leave the screen before they are sent. */
+    static final class Earned { private final Set<String> ids = new LinkedHashSet<>(); synchronized void add(String id) { ids.add(id); } synchronized List<String> get() { return new ArrayList<>(ids); } synchronized void done(Collection<String> d) { ids.removeAll(d); } }
+    private final boolean hours; private final Earned earned; private final Consumer<String> unlocked; private long tryAgain;
     private final SignIn in; private final Consumer<String> log; private final Thread thread; private boolean stopped;
-    PlayTime(SignIn in, Consumer<String> log) { this.in = in; this.log = log; thread = new Thread(this::run, "play time"); thread.setDaemon(true); thread.start(); }
+    /** {@code unlocked} gets each achievement Steam has confirmed. */
+    PlayTime(SignIn in, boolean hours, Earned earned, Consumer<String> unlocked, Consumer<String> log) { this.hours = hours; this.earned = earned; this.unlocked = unlocked; this.in = in; this.log = log; thread = new Thread(this::run, "play time"); thread.setDaemon(true); thread.start(); }
 
     /** Returns at once. Steam is told in the background. */
     void stop() { synchronized (this) { stopped = true; notifyAll(); } }
@@ -28,8 +33,9 @@ final class PlayTime {
                 boolean told = false;
                 while (s.alive()) {
                     if (s.playingElsewhere()) { if (told) log.accept("play time: paused, playing on another device"); told = false; }
-                    else if (!told) { send(s, true); told = true; retry = 15000; log.accept("play time: Steam told the game is running"); }
-                    if (pause(1000)) { if (told && s.alive()) { send(s, false); log.accept("play time: Steam told the game stopped"); Thread.sleep(1000); } return; } // let it leave before disconnecting
+                    else if (!told && hours) { send(s, true); told = true; retry = 15000; log.accept("play time: Steam told the game is running"); }
+                    unlock(s);
+                    if (pause(1000)) { tryAgain = 0; unlock(s); if (told && s.alive()) { send(s, false); log.accept("play time: Steam told the game stopped"); Thread.sleep(1000); } return; } // let it leave before disconnecting
                 }
                 log.accept("play time: lost the connection to Steam");
             } catch (Steam.SignInExpired e) { log.accept("play time: " + e.getMessage()); return;
@@ -37,6 +43,13 @@ final class PlayTime {
             } catch (InterruptedException e) { return; }
             if (pause(retry)) return;
         }
+    }
+    private void unlock(Steam s) {
+        List<String> ids = earned.get(); if (ids.isEmpty() || !s.alive() || tryAgain != 0 && System.nanoTime() - tryAgain < 0) return;
+        try {
+            Set<String> have = new Achievements(s).unlock(ids); earned.done(ids); for (String id : have) unlocked.accept(id);
+            log.accept("achievements: Steam has " + have); if (have.size() < ids.size()) { ids.removeAll(have); log.accept("achievements: not on Steam " + ids); }
+        } catch (IOException | RuntimeException e) { tryAgain = System.nanoTime() + 60000000000L; log.accept("achievements: " + e); } // the game also sends them again next time a save is loaded
     }
     private static void send(Steam s, boolean playing) {
         ClientMsgProtobuf<CMsgClientGamesPlayed.Builder> m = new ClientMsgProtobuf<>(CMsgClientGamesPlayed.class, EMsg.ClientGamesPlayedWithDataBlob);

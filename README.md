@@ -10,7 +10,7 @@ Unofficial, and not affiliated with or endorsed by Greenheart Games. **No game f
    Or copy your PC `Game Dev Tycoon` folder, or a zip of it, to the device and import that.
 3. Play.
 
-With a Steam sign-in, **Steam Workshop mods** browses the Workshop and adds mods, and saves sync with Steam Cloud when you press Play and when you exit. Steam also counts your play time.
+With a Steam sign-in, **Steam Workshop mods** browses the Workshop and adds mods, and saves sync with Steam Cloud when you press Play and when you exit. Steam also counts your play time and unlocks achievements as you earn them.
 
 The app checks this repo for new releases when it opens. Android asks you to confirm each update.
 
@@ -28,7 +28,7 @@ The PC game is HTML and JavaScript. `GameActivity` serves the imported folder to
   a second device joins. If both sides changed, the player chooses, and the replaced side is copied first. Saves under a running game are never changed.
 - `PlayTime.java` tells Steam the game is running, only while it is on screen. Playing in two places signs an account off, so it waits while the
   account is in a game elsewhere.
-- Inside the game, Steam is still a stub. Achievements are never confirmed, so the game keeps them queued for later.
+- Inside the game, Steam is a stand-in. Achievements go to the app, which stores them on Steam and tells the game only once Steam has them; until then the game sends them again whenever a save is loaded. Steam replaces up to 32 achievements with every write, so `Achievements.java` always starts from a fresh read, only adds, and reads back afterwards.
 - **Workshop sync must fail, never return an empty list.** The game deletes any Workshop mod missing from a successful reply.
 - `file://` is stripped from mod scripts as they are served.
 - **The game and mods are offline.** Only the app itself uses the internet. `GameActivity` blocks the WebView's network,

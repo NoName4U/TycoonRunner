@@ -53,6 +53,7 @@ public class MainActivity extends Activity implements DisplayManager.DisplayList
         }
         button(ready ? "Update game from Steam" : "Download from Steam", this::steam);
         if (account.saved()) button("Steam Cloud saves: " + (cloudOn(this) ? "on" : "off"), () -> { settings.edit().putBoolean("cloud", !cloudOn(this)).apply(); draw(); status.setText(cloudOn(this) ? "Saves will sync when you press Play and when you exit the game." : "Saves will stay on this device."); });
+        if (ready) button("Steam achievements", () -> achievements(false));
         if (account.saved()) button("Count play time on Steam: " + (hoursOn(this) ? "on" : "off"), () -> { settings.edit().putBoolean("hours", !hoursOn(this)).apply(); draw(); status.setText(hoursOn(this) ? "Steam will show and count the game while you play here." : "Steam won't be told when you play here."); });
         if (account.saved()) button("Sign out of Steam", () -> { account.forget(); draw(); status.setText("Signed out. To also remove this device from your account, open Steam Guard in the Steam app and check Authorized Devices."); });
         button(ready ? "Re-import game (zip)" : "Import game (zip)", () -> open(ZIP));
@@ -107,6 +108,17 @@ public class MainActivity extends Activity implements DisplayManager.DisplayList
             say("Connecting to Steam…");
             try (Steam s = Steam.connect()) { signIn(s, "Cancel"); say("Checking the game…"); return store.downloadGame(s, this::say) ? "Game installed from Steam." : "The game is up to date."; }
         });
+    }
+    /** {@code test} also sends Steam the same achievements back, which proves unlocking works and changes nothing. */
+    private void achievements(boolean test) {
+        Achievements.State[] got = {null};
+        run(false, () -> { say("Connecting to Steam…"); try (Steam s = Steam.connect()) { signIn(s, "Cancel"); say("Reading your achievements…"); Achievements a = new Achievements(s); got[0] = test ? a.rehearse() : a.read(); }
+            return test ? "The test passed: Steam accepted your achievements and nothing changed. New ones should unlock while you play." : ""; }, () -> { if (got[0] != null) showAchievements(got[0]); });
+    }
+    private void showAchievements(Achievements.State a) {
+        CharSequence said = status.getText(); list.removeAllViews(); text(a.unlocked() + " of " + a.items.size() + " achievements unlocked", 26); status = text(said.length() > 0 ? said.toString() : "This is what Steam has for your account.", 15);
+        button("Back", this::draw); button("Test unlocking (changes nothing)", () -> achievements(true));
+        for (boolean done : new boolean[]{false, true}) { text(done ? "Unlocked" : "Still to get", 18); int n = 0; for (Achievements.Item i : a.items.values()) if (i.unlocked == done) { n++; text((done ? "✓ " : "") + i.title + "\n" + (i.hidden && !done ? "Hidden achievement" : i.about), 14); } if (n == 0) text("None", 14); }
     }
     private void workshop() {
         if (GameActivity.current != null) { status.setText("Save and exit the game first, then change your mods."); return; }
