@@ -15,10 +15,10 @@ final class PlayTime {
     interface SignIn { Steam open() throws IOException; }
     /** Achievements the game has awarded and Steam hasn't confirmed. Outlives one of these, since the game can leave the screen before they are sent. */
     static final class Earned { private final Set<String> ids = new LinkedHashSet<>(); synchronized void add(String id) { ids.add(id); } synchronized List<String> get() { return new ArrayList<>(ids); } synchronized void done(Collection<String> d) { ids.removeAll(d); } }
-    private final boolean hours; private final Earned earned; private final Consumer<String> unlocked; private long tryAgain;
+    private final boolean hours, visible; private final Earned earned; private final Consumer<String> unlocked; private long tryAgain;
     private final SignIn in; private final Consumer<String> log; private final Thread thread; private boolean stopped;
-    /** {@code unlocked} gets each achievement Steam has confirmed. */
-    PlayTime(SignIn in, boolean hours, Earned earned, Consumer<String> unlocked, Consumer<String> log) { this.hours = hours; this.earned = earned; this.unlocked = unlocked; this.in = in; this.log = log; thread = new Thread(this::run, "play time"); thread.setDaemon(true); thread.start(); }
+    /** {@code visible} shows the account online and in the game to friends, which needs {@code hours}. {@code unlocked} gets each achievement Steam has confirmed. */
+    PlayTime(SignIn in, boolean hours, boolean visible, Earned earned, Consumer<String> unlocked, Consumer<String> log) { this.hours = hours; this.visible = visible; this.earned = earned; this.unlocked = unlocked; this.in = in; this.log = log; thread = new Thread(this::run, "play time"); thread.setDaemon(true); thread.start(); }
 
     /** Returns at once. Steam is told in the background. */
     void stop() { synchronized (this) { stopped = true; notifyAll(); } }
@@ -30,10 +30,11 @@ final class PlayTime {
         for (long retry = 15000; !pause(0); retry = Math.min(retry * 2, 300000)) {
             try (Steam s = in.open()) {
                 if (pause(3000)) return; // Steam says right after sign-in if the account is playing elsewhere
-                boolean told = false;
+                boolean told = false; String shown = "";
                 while (s.alive()) {
                     if (s.playingElsewhere()) { if (told) log.accept("play time: paused, playing on another device"); told = false; }
-                    else if (!told && hours) { send(s, true); told = true; retry = 15000; log.accept("play time: Steam told the game is running"); }
+                    else if (!told && hours) { if (visible) s.showOnline(); send(s, true); told = true; retry = 15000; log.accept("play time: Steam told the game is running"); }
+                    if (!shown.equals(s.shown())) log.accept("play time: friends see " + (shown = s.shown()));
                     unlock(s);
                     if (pause(1000)) { tryAgain = 0; unlock(s); if (told && s.alive()) { send(s, false); log.accept("play time: Steam told the game stopped"); Thread.sleep(1000); } return; } // let it leave before disconnecting
                 }

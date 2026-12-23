@@ -53,7 +53,7 @@ public class GameActivity extends Activity implements Choreographer.FrameCallbac
     /** Only while the game is on screen. */
     private void countTime() {
         SteamAccount account = new SteamAccount(this); if (time != null || !account.saved()) return;
-        time = new PlayTime(() -> { Steam.Account a = account.load(); if (a == null) throw new Steam.SignInExpired("not signed in"); Steam s = Steam.connect(); try { s.logOn(a, MainActivity.device(), true); return s; } catch (IOException | RuntimeException e) { s.close(); throw e; } }, MainActivity.hoursOn(this), earned, id -> runOnUiThread(() -> js("__achieved('" + id + "')")), store::log);
+        time = new PlayTime(() -> { Steam.Account a = account.load(); if (a == null) throw new Steam.SignInExpired("not signed in"); Steam s = Steam.connect(); try { s.logOn(a, MainActivity.device(), true); return s; } catch (IOException | RuntimeException e) { s.close(); throw e; } }, MainActivity.hoursOn(this), MainActivity.visibleOn(this), earned, id -> runOnUiThread(() -> js("__achieved('" + id + "')")), store::log);
     }
     @Override protected void onStop() { super.onStop(); if (time != null) { time.stop(); time = null; } if (web != null) { web.onPause(); web.pauseTimers(); } }
     @Override protected void onStart() { super.onStart(); if (web != null) { countTime(); web.resumeTimers(); web.onResume(); } }

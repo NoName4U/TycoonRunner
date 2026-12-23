@@ -3,6 +3,7 @@ package app.tycoonrunner;
 import in.dragonbra.javasteam.enums.*;
 import in.dragonbra.javasteam.networking.steam3.*;
 import in.dragonbra.javasteam.networking.steam3.Connection;
+import in.dragonbra.javasteam.steam.handlers.steamfriends.callback.PersonaStateCallback;
 import in.dragonbra.javasteam.steam.authentication.*;
 import in.dragonbra.javasteam.steam.cdn.*;
 import in.dragonbra.javasteam.steam.handlers.steamapps.*;
@@ -59,6 +60,7 @@ final class Steam implements Closeable {
             gone = true; IOException e = new IOException("Steam closed the connection", failure); connected.completeExceptionally(e); loggedOn.completeExceptionally(e); CompletableFuture<?> w = waiting; if (w != null) w.completeExceptionally(e);
         });
         callbacks.subscribe(LoggedOnCallback.class, c -> loggedOn.complete(c.getResult()));
+        callbacks.subscribe(PersonaStateCallback.class, c -> { if (c.getStatusFlags().contains(EClientPersonaStateFlag.Status) && client.getSteamID() != null && c.getFriendId().convertToUInt64() == client.getSteamID().convertToUInt64()) shown = c.getState() + ", game " + c.getGameAppID(); });
         callbacks.subscribe(PlayingSessionStateCallback.class, c -> elsewhere = c.isPlayingBlocked());
         pump = new Thread(() -> { while (open) callbacks.runWaitCallbacks(500L); }, "steam"); pump.setDaemon(true); pump.start();
         client.connect();
@@ -66,6 +68,11 @@ final class Steam implements Closeable {
     @Override public void close() { open = false; try { client.disconnect(); } catch (RuntimeException e) { /* already closed */ } http.dispatcher().executorService().shutdown(); http.connectionPool().evictAll(); }
 
     /** Whether the account is in a game on another device. */
+    private volatile String shown = "";
+    /** How Steam last said this account looks to friends. Empty until it says. */
+    String shown() { return shown; }
+    /** Signing in alone leaves an account looking offline, and Steam shows no game for offline accounts. Lasts until the connection closes: setting it back could change what a PC signed in at the same time shows. */
+    void showOnline() { client.getHandler(in.dragonbra.javasteam.steam.handlers.steamfriends.SteamFriends.class).setPersonaState(EPersonaState.Online); }
     boolean playingElsewhere() { return elsewhere; }
     boolean alive() { return open && !gone; }
     long me() { return client.getSteamID().convertToUInt64(); }

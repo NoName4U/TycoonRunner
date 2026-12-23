@@ -10,7 +10,7 @@ Unofficial, and not affiliated with or endorsed by Greenheart Games. **No game f
    Or copy your PC `Game Dev Tycoon` folder, or a zip of it, to the device and import that.
 3. Play.
 
-With a Steam sign-in, **Steam Workshop mods** browses the Workshop and adds mods, and saves sync with Steam Cloud when you press Play and when you exit. Steam also counts your play time and unlocks achievements as you earn them.
+With a Steam sign-in, **Steam Workshop mods** browses the Workshop and adds mods, and saves sync with Steam Cloud when you press Play and when you exit. Steam also counts your play time and unlocks achievements as you earn them. **Show me as in-game to friends** is off unless you turn it on.
 
 The app checks this repo for new releases when it opens. Android asks you to confirm each update.
 
