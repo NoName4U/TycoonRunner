@@ -10,7 +10,7 @@ import in.dragonbra.javasteam.steam.handlers.steamapps.callback.*;
 import in.dragonbra.javasteam.steam.handlers.steamcontent.SteamContent;
 import in.dragonbra.javasteam.steam.handlers.steamunifiedmessages.callback.ServiceMethodResponse;
 import in.dragonbra.javasteam.steam.handlers.steamuser.*;
-import in.dragonbra.javasteam.steam.handlers.steamuser.callback.LoggedOnCallback;
+import in.dragonbra.javasteam.steam.handlers.steamuser.callback.*;
 import in.dragonbra.javasteam.steam.steamclient.SteamClient;
 import in.dragonbra.javasteam.steam.steamclient.callbackmgr.CallbackManager;
 import in.dragonbra.javasteam.steam.steamclient.callbacks.*;
@@ -41,7 +41,7 @@ final class Steam implements Closeable {
     final OkHttpClient http = new OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build();
     final SteamClient client; private final CallbackManager callbacks; private final Thread pump;
     private final CompletableFuture<Void> connected = new CompletableFuture<>(); private final CompletableFuture<EResult> loggedOn = new CompletableFuture<>();
-    private volatile CompletableFuture<?> waiting; private volatile boolean open = true; private int tries; private volatile Throwable failure; private volatile boolean gone;
+    private volatile CompletableFuture<?> waiting; private volatile boolean open = true; private int tries; private volatile Throwable failure; private volatile boolean gone, elsewhere;
 
     static Steam connect() throws IOException {
         for (int t = 1; ; t++) { // now and then an attempt gets no answer at all, and a fresh one works
@@ -58,11 +58,14 @@ final class Steam implements Closeable {
             gone = true; IOException e = new IOException("Steam closed the connection", failure); connected.completeExceptionally(e); loggedOn.completeExceptionally(e); CompletableFuture<?> w = waiting; if (w != null) w.completeExceptionally(e);
         });
         callbacks.subscribe(LoggedOnCallback.class, c -> loggedOn.complete(c.getResult()));
+        callbacks.subscribe(PlayingSessionStateCallback.class, c -> elsewhere = c.isPlayingBlocked());
         pump = new Thread(() -> { while (open) callbacks.runWaitCallbacks(500L); }, "steam"); pump.setDaemon(true); pump.start();
         client.connect();
     }
     @Override public void close() { open = false; try { client.disconnect(); } catch (RuntimeException e) { /* already closed */ } http.dispatcher().executorService().shutdown(); http.connectionPool().evictAll(); }
 
+    /** Whether the account is in a game on another device. */
+    boolean playingElsewhere() { return elsewhere; }
     boolean alive() { return open && !gone; }
     long me() { return client.getSteamID().convertToUInt64(); }
     /** Calls one of Steam's services and returns the reply. */
@@ -93,9 +96,11 @@ final class Steam implements Closeable {
         }
         throw new IOException("The code wasn't approved in time. Try again.");
     }
-    void logOn(Account a, String device) throws IOException {
+    void logOn(Account a, String device) throws IOException { logOn(a, device, false); }
+    /** Steam ends a session when another signs in with the same id, so the one that runs beside the game has its own. */
+    void logOn(Account a, String device, boolean playing) throws IOException {
         LogOnDetails d = new LogOnDetails(); d.setUsername(a.name); d.setAccessToken(a.token); d.setShouldRememberPassword(true); d.setMachineName(device);
-        d.setLoginID(0x54524E52); // our own id, so signing in here doesn't end the PC's session
+        d.setLoginID(playing ? 0x54524E53 : 0x54524E52); // our own id, so signing in here doesn't end the PC's session
         client.getHandler(SteamUser.class).logOn(d); check(await(loggedOn, 30));
     }
     void logOnAnonymous() throws IOException { client.getHandler(SteamUser.class).logOnAnonymous(new AnonymousLogOnDetails()); check(await(loggedOn, 30)); }

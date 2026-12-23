@@ -53,6 +53,7 @@ public class MainActivity extends Activity implements DisplayManager.DisplayList
         }
         button(ready ? "Update game from Steam" : "Download from Steam", this::steam);
         if (account.saved()) button("Steam Cloud saves: " + (cloudOn(this) ? "on" : "off"), () -> { settings.edit().putBoolean("cloud", !cloudOn(this)).apply(); draw(); status.setText(cloudOn(this) ? "Saves will sync when you press Play and when you exit the game." : "Saves will stay on this device."); });
+        if (account.saved()) button("Count play time on Steam: " + (hoursOn(this) ? "on" : "off"), () -> { settings.edit().putBoolean("hours", !hoursOn(this)).apply(); draw(); status.setText(hoursOn(this) ? "Steam will show and count the game while you play here." : "Steam won't be told when you play here."); });
         if (account.saved()) button("Sign out of Steam", () -> { account.forget(); draw(); status.setText("Signed out. To also remove this device from your account, open Steam Guard in the Steam app and check Authorized Devices."); });
         button(ready ? "Re-import game (zip)" : "Import game (zip)", () -> open(ZIP));
         button(ready ? "Re-import game (folder)" : "Import game (folder)", () -> pick(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), FOLDER));
@@ -91,6 +92,7 @@ public class MainActivity extends Activity implements DisplayManager.DisplayList
     }
     static String device() { return "Tycoon Runner (" + Build.MODEL + ")"; }
     static boolean cloudOn(Context c) { return c.getSharedPreferences("settings", MODE_PRIVATE).getBoolean("cloud", true); }
+    static boolean hoursOn(Context c) { return c.getSharedPreferences("settings", MODE_PRIVATE).getBoolean("hours", true); }
     static Cloud cloud(Store s) { return new Cloud(s.saves, s.cloudDir()); }
     private boolean online() { return getSystemService(android.net.ConnectivityManager.class).getActiveNetwork() != null; }
     /** Signs in, showing the QR code if this device has no saved sign-in. */
