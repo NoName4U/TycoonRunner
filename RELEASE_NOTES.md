@@ -1,15 +1,8 @@
-**Game info on the other screen**
+**Fixes the second screen staying empty while you play**
 
-For devices with two screens, such as the Retroid Pocket Duo. The sales, Hardware Lab, R&D Lab and trend panels move to the screen the game isn't using, so the office isn't covered up.
+- If you opened Tycoon Runner on the same screen you played on, its page stayed hidden behind the game, and **Game info on the other screen** did nothing. Pressing Play now moves Tycoon Runner's page to the free screen, and exiting the game brings it back.
+- With **Game info on the other screen** off (Settings), the free screen shows the start screen with your Steam status. With it on, it shows the sales, Hardware Lab, R&D Lab and trend panels.
 
-- **Off until you turn it on:** Settings > **Game info on the other screen**. You can switch it while you play.
-- Charts and bars use the same colors as TAG Mod, light or dark, or as the original game if you don't use TAG. The background is pure black.
-- Several games and consoles fit at once. With five or more, that side scrolls.
-- Drag the lab budgets by touch. Tap a console or online game to take it off the market. With TAG Mod, tap **Report** to generate a report.
-- Tap the **?** next to Backlog to see what it means.
-- The controller keeps playing the game, even after you touch the other screen.
-- If you close the second screen's page, the panels go back to the game.
-
-**To install:** open Tycoon Runner and tap **Update to 0.9.5**, or download `TycoonRunner-0.9.5.apk` below (Android 10 or later). Your game and saves stay.
+**To install:** open Tycoon Runner and tap **Update to 0.9.6**, or download `TycoonRunner-0.9.6.apk` below (Android 10 or later). Your game and saves stay.
 
 Unofficial, and not affiliated with Greenheart Games or the makers of TAG Mod. No game or mod files are included: you need to own Game Dev Tycoon.

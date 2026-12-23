@@ -24,7 +24,7 @@ public class GameActivity extends Activity implements Choreographer.FrameCallbac
     private float lx, ly, rx, ry, hatX, hatY, cx, cy; private boolean held, ticking; private long last, downAt;
 
     @Override protected void onCreate(Bundle b) {
-        super.onCreate(b); current = this; store = new Store(this);
+        super.onCreate(b); current = this; store = new Store(this); Info.forget();
         if (!store.ready()) { finish(); return; }
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         getWindow().getAttributes().layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
@@ -128,7 +128,7 @@ public class GameActivity extends Activity implements Choreographer.FrameCallbac
         @JavascriptInterface public void info(String json) { Info.receive(json); }
         @JavascriptInterface public void quit() {
             boolean upload = MainActivity.cloudOn(GameActivity.this) && new SteamAccount(GameActivity.this).saved() && MainActivity.cloud(store).pending();
-            runOnUiThread(() -> { leaving = true; if (upload) startActivity(new Intent(GameActivity.this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); finishAndRemoveTask(); });
+            runOnUiThread(() -> { leaving = true; int back = MainActivity.cameFrom; MainActivity.cameFrom = -1; if (upload || back >= 0) try { MainActivity.open(GameActivity.this, back); } catch (RuntimeException e) { store.log("start screen can't come back: " + e); } finishAndRemoveTask(); });
         }
     }
 

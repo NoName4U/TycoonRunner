@@ -16,11 +16,13 @@ class Info extends WebView {
     private final MainActivity app; private final Store store; private boolean ready; private String steam = "";
 
     @android.annotation.SuppressLint("SetJavaScriptEnabled") Info(MainActivity app, Store store) {
-        super(app); this.app = app; this.store = store; current = this; latest = "null"; setBackgroundColor(Color.BLACK); setDefaultFocusHighlightEnabled(false); setOverScrollMode(OVER_SCROLL_NEVER);
+        super(app); this.app = app; this.store = store; current = this; setBackgroundColor(Color.BLACK); setDefaultFocusHighlightEnabled(false); setOverScrollMode(OVER_SCROLL_NEVER);
         WebSettings s = getSettings(); s.setJavaScriptEnabled(true); s.setUseWideViewPort(true); s.setLoadWithOverviewMode(true); s.setSupportZoom(false); s.setTextZoom(100); s.setAllowFileAccess(false); s.setAllowContentAccess(false); s.setBlockNetworkLoads(true);
         addJavascriptInterface(new Bridge(), "InfoBridge"); setWebViewClient(new Client());
         addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> { if (r > l && b > t && (r - l != or - ol || b - t != ob - ot)) { ready = false; loadUrl(GameActivity.ORIGIN + "/info.html"); } });
     }
+    /** A new game starts with nothing to show. Otherwise the last data is kept: the game only sends changes, and this view can be replaced while it plays. */
+    static void forget() { latest = "null"; }
     /** Called from the game's own thread. */
     static void receive(String json) { latest = json; UI.post(() -> { if (current != null) current.draw(); }); }
     private void draw() { if (ready) evaluateJavascript("show(" + JSONObject.quote(latest) + ")", null); }

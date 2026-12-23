@@ -19,7 +19,7 @@ public class MainActivity extends Screen implements DisplayManager.DisplayListen
     private Store store; private LinearLayout list; private ScrollView scroll; private TextView status; private boolean busy; private Updater.Release update; private SteamAccount account; private Thread worker; private SharedPreferences settings;
     private int page = HOME, drawn = -1; private Achievements.State achieved; private final Handler ui = new Handler(Looper.getMainLooper());
     private final View[] dots = new View[5]; private final TextView[] says = new TextView[5]; private boolean gameWasOn, pending; // the Steam panel
-    private FrameLayout root; private Info info; private boolean started, infoBroke;
+    private FrameLayout root; private Info info; private boolean started, infoBroke; static int cameFrom = -1; // the display this screen left to make room for the game
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b); store = new Store(this); account = new SteamAccount(this); settings = getSharedPreferences("settings", MODE_PRIVATE);
@@ -47,7 +47,7 @@ public class MainActivity extends Screen implements DisplayManager.DisplayListen
     /** Keeps the Steam panel current, and notices when the game on the other screen starts or ends. */
     private final Runnable tick = new Runnable() { @Override public void run() {
         ui.removeCallbacks(this); ui.postDelayed(this, 2000); if (busy) return;
-        if (!playing()) infoBroke = false; if (playing() != gameWasOn) { draw(); if (!gameWasOn) upload(); } else if (page == HOME) refresh();
+        if (!playing()) infoBroke = false; if (playing() != gameWasOn) { draw(); if (!gameWasOn) upload(); } else if (page == HOME) { showInfo(); refresh(); }
         if (page == HOME && account.saved()) new Thread(() -> { boolean p = cloud(store).pending(); runOnUiThread(() -> pending = p); }).start();
     } };
 
@@ -187,7 +187,22 @@ public class MainActivity extends Screen implements DisplayManager.DisplayListen
         run(false, () -> { try { return sync(false, true); } catch (Exception e) { store.log("sync " + android.util.Log.getStackTraceString(e)); return Thread.currentThread().isInterrupted() ? "Playing without syncing." : "Couldn't sync with Steam: " + e.getMessage(); } }, () -> launch(display));
         showProgress("Play without syncing");
     }
+    /** The game would cover this screen if both were on the same display, so move to the free one. GameActivity.quit brings it back. */
+    private void makeRoom(int display) {
+        if (GameActivity.current == null) cameFrom = -1; // left over from a game that was swiped away
+        if (getWindowManager().getDefaultDisplay().getDisplayId() != display) return;
+        for (Display d : displays()) if (d.getDisplayId() != display && d.getState() != Display.STATE_OFF) {
+            try { open(this, d.getDisplayId()); cameFrom = display; store.log("start screen moved to display " + d.getDisplayId()); return; }
+            catch (RuntimeException e) { store.log("start screen can't move to display " + d.getDisplayId() + ": " + e); }
+        }
+    }
+    /** Shows this screen, on the given display unless that is -1. */
+    static void open(Context c, int display) {
+        ActivityOptions o = ActivityOptions.makeBasic(); if (display >= 0) o.setLaunchDisplayId(display);
+        c.startActivity(new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), o.toBundle());
+    }
     private void launch(int display) {
+        makeRoom(display);
         Intent i = new Intent(this, GameActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         try { startActivity(i, ActivityOptions.makeBasic().setLaunchDisplayId(display).toBundle()); }
         catch (RuntimeException e) { tell("Android refused to open the game on that screen (" + e.getMessage() + "). Try the other one."); }
