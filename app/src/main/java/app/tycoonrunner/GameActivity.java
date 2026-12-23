@@ -70,10 +70,10 @@ public class GameActivity extends Activity implements Choreographer.FrameCallbac
         FrameLayout.LayoutParams at = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END); at.setMargins(p, p, (int) (20 * d), (int) (20 * d)); popup = l; frame.addView(l, 1, at); l.setAlpha(0); l.animate().alpha(1).setDuration(200); l.announceForAccessibility(t.getText() + ", unlocked on Steam");
         l.postDelayed(() -> { frame.removeView(l); popup = null; announce(); }, 5000);
     }
-    @Override protected void onStop() { super.onStop(); onScreen = false; if (time != null) { time.stop(); time = null; } if (web != null) { web.onPause(); web.pauseTimers(); } }
-    @Override protected void onStart() { super.onStart(); onScreen = true; if (web != null) { countTime(); web.resumeTimers(); web.onResume(); } }
-    @Override protected void onDestroy() { if (current == this) current = null; if (web != null) { ((ViewGroup) web.getParent()).removeView(web); web.resumeTimers(); web.destroy(); web = null; } super.onDestroy(); }
-    @Override public void onBackPressed() { js("__back()"); }
+    @Override protected void onStop() { super.onStop(); onScreen = false; placeKeyboard(); if (time != null) { time.stop(); time = null; } if (web != null) { web.onPause(); web.pauseTimers(); } }
+    @Override protected void onStart() { super.onStart(); onScreen = true; placeKeyboard(); if (web != null) { countTime(); web.resumeTimers(); web.onResume(); } }
+    @Override protected void onDestroy() { typing = null; placeKeyboard(); if (current == this) current = null; if (web != null) { ((ViewGroup) web.getParent()).removeView(web); web.resumeTimers(); web.destroy(); web = null; } super.onDestroy(); }
+    @Override public void onBackPressed() { js(keyboard != null ? "__typed()" : "__back()"); }
     void js(String s) { if (web != null) web.evaluateJavascript(s, null); }
 
     // ---- content ----
@@ -123,6 +123,11 @@ public class GameActivity extends Activity implements Choreographer.FrameCallbac
         @JavascriptInterface public void openUrl(String u) { runOnUiThread(() -> external(u)); }
         /** The page hears back through __achieved once Steam has it. */
         @JavascriptInterface public void achieve(String id) { if (id != null && id.matches("[A-Za-z0-9_]{1,64}")) session.add(id); }
+        /** Whether text boxes open the app's own keyboard. */
+        @JavascriptInterface public boolean keyboard() { return MainActivity.ownKeyboard(GameActivity.this); }
+        /** What is being typed, or "null" when that ends. */
+        @JavascriptInterface public void typing(String json) { runOnUiThread(() -> GameActivity.this.typing(json)); }
+        @JavascriptInterface public void androidKeyboard() { runOnUiThread(() -> { if (web != null) { web.requestFocus(); getSystemService(android.view.inputmethod.InputMethodManager.class).showSoftInput(web, 0); } }); }
         /** Whether the other screen is showing the sales and lab panels. */
         @JavascriptInterface public boolean infoOn() { return Info.on; }
         @JavascriptInterface public void info(String json) { Info.receive(json); }
@@ -132,10 +137,39 @@ public class GameActivity extends Activity implements Choreographer.FrameCallbac
         }
     }
 
+    // ---- keyboard ----
+    private Keyboard keyboard; private MainActivity keyboardOn; private JSONObject typing; private int stepX, stepY; private final Handler ui = new Handler(Looper.getMainLooper());
+    private final Keyboard.Target keys = new Keyboard.Target() {
+        @Override public void type(String t) { js("__type(" + JSONObject.quote(t) + ")"); }
+        @Override public void delete() { js("__erase()"); }
+        @Override public void step(int by) { js("__step(" + by + ")"); }
+        @Override public void caret(int at) { js("__caret(" + at + ")"); }
+        @Override public void done() { js("__typed()"); }
+    };
+    private void typing(String s) { if (web == null) return; try { typing = "null".equals(s) ? null : new JSONObject(s); } catch (JSONException e) { typing = null; } placeKeyboard(); }
+    /** On the free screen when that is the lower one, as thumbs rest there. Otherwise over the game. Also called when the free screen comes or goes. */
+    void placeKeyboard() {
+        MainActivity on = typing == null || !onScreen || leaving ? null : MainActivity.below(this); boolean want = typing != null && onScreen && !leaving;
+        if (keyboard != null && (!want || on != keyboardOn)) { if (keyboardOn != null) keyboardOn.keyboard(null); else frame.removeView(keyboard); keyboard = null; keyboardOn = null; steer(0, 0); }
+        if (!want) return;
+        if (keyboard == null) {
+            keyboard = new Keyboard(on == null ? this : on, on != null, cursor.on, keys); keyboardOn = on; release(); cursor.show(false);
+            if (on != null) on.keyboard(keyboard); else { int w = frame.getWidth(), h = frame.getHeight(); frame.addView(keyboard, new FrameLayout.LayoutParams(-1, Math.round(h * (w < h * 1.5f ? .5f : .46f)), Gravity.BOTTOM)); }
+        }
+        keyboard.show(typing);
+    }
+    /** Holding the stick or D-pad keeps the outline moving. */
+    private void steer(int x, int y) { if (x == stepX && y == stepY) return; stepX = x; stepY = y; ui.removeCallbacks(steps); if (x != 0 || y != 0) { keyboard.move(x, y); ui.postDelayed(steps, 350); } }
+    private final Runnable steps = new Runnable() { @Override public void run() { if (keyboard == null || stepX == 0 && stepY == 0) return; keyboard.move(stepX, stepY); ui.postDelayed(this, 110); } };
+
     // ---- gamepad ----
     @Override public boolean dispatchTouchEvent(MotionEvent e) { cursor.show(false); return super.dispatchTouchEvent(e); }
     @Override public boolean dispatchGenericMotionEvent(MotionEvent e) {
         if (web == null || !e.isFromSource(InputDevice.SOURCE_JOYSTICK) || e.getActionMasked() != MotionEvent.ACTION_MOVE) return super.dispatchGenericMotionEvent(e);
+        if (keyboard != null) {
+            float x = e.getAxisValue(MotionEvent.AXIS_HAT_X), y = e.getAxisValue(MotionEvent.AXIS_HAT_Y); if (x == 0 && y == 0) { x = e.getAxisValue(MotionEvent.AXIS_X); y = e.getAxisValue(MotionEvent.AXIS_Y); }
+            boolean across = Math.abs(x) >= Math.abs(y); lx = ly = rx = ry = 0; steer(across && Math.abs(x) > .5f ? (int) Math.signum(x) : 0, !across && Math.abs(y) > .5f ? (int) Math.signum(y) : 0); return true;
+        }
         lx = dead(e.getAxisValue(MotionEvent.AXIS_X)); ly = dead(e.getAxisValue(MotionEvent.AXIS_Y)); rx = dead(e.getAxisValue(MotionEvent.AXIS_Z)); ry = dead(e.getAxisValue(MotionEvent.AXIS_RZ));
         float hx = Math.round(e.getAxisValue(MotionEvent.AXIS_HAT_X)), hy = Math.round(e.getAxisValue(MotionEvent.AXIS_HAT_Y));
         if (hx != hatX || hy != hatY) { hatX = hx; hatY = hy; if (hx != 0 || hy != 0) jump((int) hx, hx != 0 ? 0 : (int) hy); }
@@ -174,6 +208,11 @@ public class GameActivity extends Activity implements Choreographer.FrameCallbac
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
         if (web == null) return super.dispatchKeyEvent(e);
         boolean pad = e.isFromSource(InputDevice.SOURCE_GAMEPAD) || e.isFromSource(InputDevice.SOURCE_JOYSTICK), down = e.getAction() == KeyEvent.ACTION_DOWN, first = down && e.getRepeatCount() == 0;
+        if (keyboard != null) {
+            int k = e.getKeyCode(), dx = k == KeyEvent.KEYCODE_DPAD_LEFT ? -1 : k == KeyEvent.KEYCODE_DPAD_RIGHT ? 1 : 0, dy = k == KeyEvent.KEYCODE_DPAD_UP ? -1 : k == KeyEvent.KEYCODE_DPAD_DOWN ? 1 : 0;
+            if (pad && (dx != 0 || dy != 0)) { if (down) keyboard.move(dx, dy); return true; }
+            if (keyboard.button(k, down, e.getRepeatCount()) || KeyEvent.isGamepadButton(k)) return true;
+        }
         switch (e.getKeyCode()) {
             case KeyEvent.KEYCODE_BUTTON_A: if (first && !held) { held = true; cursor.show(true); touch(MotionEvent.ACTION_DOWN); } else if (!down) release(); return true;
             case KeyEvent.KEYCODE_BUTTON_B: if (first) js("__back()"); return true;

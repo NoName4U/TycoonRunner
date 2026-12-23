@@ -2,7 +2,7 @@ plugins { id 'com.android.application' }
 android {
     namespace 'app.tycoonrunner'
     compileSdk 35
-    defaultConfig { applicationId 'app.tycoonrunner'; minSdk 29; targetSdk 35; versionCode 12; versionName '0.9.6'; testInstrumentationRunner 'app.tycoonrunner.DeviceCheck' }
+    defaultConfig { applicationId 'app.tycoonrunner'; minSdk 29; targetSdk 35; versionCode 13; versionName '0.9.7'; testInstrumentationRunner 'app.tycoonrunner.DeviceCheck' }
     // The release key is not in the repo. Without it, builds use the local debug key and can't update an official install.
     def key = new Properties(), keyFile = rootProject.file('keystore.properties')
     if (keyFile.exists()) { keyFile.withInputStream { key.load(it) }

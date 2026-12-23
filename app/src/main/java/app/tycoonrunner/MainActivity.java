@@ -29,11 +29,11 @@ public class MainActivity extends Screen implements DisplayManager.DisplayListen
         getSystemService(DisplayManager.class).registerDisplayListener(this, null);
     }
     @Override protected void onDestroy() { getSystemService(DisplayManager.class).unregisterDisplayListener(this); hideInfo(); super.onDestroy(); }
-    @Override protected void onStart() { super.onStart(); started = true; showInfo(); tick.run(); }
-    @Override protected void onStop() { super.onStop(); started = false; hideInfo(); ui.removeCallbacks(tick); }
+    @Override protected void onStart() { super.onStart(); started = true; shown = this; showInfo(); tick.run(); moved(); }
+    @Override protected void onStop() { super.onStop(); started = false; if (shown == this) shown = null; moved(); hideInfo(); ui.removeCallbacks(tick); }
     @Override protected void onResume() { super.onResume(); upload(); }
     @Override public void onConfigurationChanged(android.content.res.Configuration c) { super.onConfigurationChanged(c); draw(); }
-    @Override public void onBackPressed() { if (info != null) return; if (busy || page == HOME) super.onBackPressed(); else go(page == CONTROLS || page == ABOUT ? SETTINGS : HOME); }
+    @Override public void onBackPressed() { if (keyboard != null) { GameActivity.current.onBackPressed(); return; } if (info != null) return; if (busy || page == HOME) super.onBackPressed(); else go(page == CONTROLS || page == ABOUT ? SETTINGS : HOME); }
     @Override public void onDisplayAdded(int i) { draw(); }
     @Override public void onDisplayRemoved(int i) { draw(); }
     @Override public void onDisplayChanged(int i) { }
@@ -57,20 +57,31 @@ public class MainActivity extends Screen implements DisplayManager.DisplayListen
     /** Covers the start screen with the game's panels while the game is on another screen. */
     private void showInfo() {
         if (!started || busy || infoBroke || page != HOME || !playing() || !infoWanted(this) || GameActivity.current.getWindowManager().getDefaultDisplay().getDisplayId() == getWindowManager().getDefaultDisplay().getDisplayId()) { hideInfo(); return; }
-        if (info == null) { info = new Info(this, store); root.addView(info, new FrameLayout.LayoutParams(-1, -1)); scroll.setVisibility(View.GONE); fullScreen(true); }
+        if (info == null) { info = new Info(this, store); root.addView(info, 1, new FrameLayout.LayoutParams(-1, -1)); scroll.setVisibility(View.GONE); fullScreen(true); }
         Info.on = true; refresh();
     }
-    private void hideInfo() { if (info == null) return; root.removeView(info); info.close(); info = null; scroll.setVisibility(View.VISIBLE); fullScreen(false); }
+    private void hideInfo() { if (info == null) return; root.removeView(info); info.close(); info = null; scroll.setVisibility(View.VISIBLE); fullScreen(keyboard != null); }
     void infoGone() { store.log("info screen stopped"); infoBroke = true; hideInfo(); }
     private void fullScreen(boolean on) { getWindow().getDecorView().setSystemUiVisibility(on ? View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION : 0); }
-    @Override public void onWindowFocusChanged(boolean f) { super.onWindowFocusChanged(f); if (f && info != null) fullScreen(true); }
+    @Override public void onWindowFocusChanged(boolean f) { super.onWindowFocusChanged(f); if (f && (info != null || keyboard != null)) fullScreen(true); }
     void openFromInfo(String to) { if (busy) return; if (to.equals("settings")) go(SETTINGS); else if (to.equals("achievements")) achievements(false); }
+    // ---- keyboard for the game ----
+    private static MainActivity shown; private Keyboard keyboard;
+    static boolean ownKeyboard(Context c) { return c.getSharedPreferences("settings", MODE_PRIVATE).getBoolean("keyboard", true); }
+    /** This screen, if it is showing on the lower of two displays while the game is on the other. */
+    static MainActivity below(GameActivity g) {
+        MainActivity m = shown; if (m == null || m.isDestroyed()) return null; Display mine = m.getWindowManager().getDefaultDisplay(); if (mine.getDisplayId() == g.getWindowManager().getDefaultDisplay().getDisplayId()) return null;
+        return (duo(m.displays()) ? size(mine) == 960 : mine.getDisplayId() != Display.DEFAULT_DISPLAY) ? m : null;
+    }
+    /** Shows the keyboard over everything here, or takes it away. */
+    void keyboard(Keyboard k) { if (keyboard != null) root.removeView(keyboard); keyboard = k; if (k != null) root.addView(k, new FrameLayout.LayoutParams(-1, -1)); fullScreen(k != null || info != null); }
+    private static void moved() { GameActivity g = GameActivity.current; if (g != null) g.placeKeyboard(); }
     /** Touching this screen makes Android send it the controller, so pass that on: the controller always plays the game. */
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
         boolean pad = KeyEvent.isGamepadButton(e.getKeyCode()) || (e.isFromSource(InputDevice.SOURCE_GAMEPAD) || e.isFromSource(InputDevice.SOURCE_JOYSTICK)) && e.getKeyCode() >= KeyEvent.KEYCODE_DPAD_UP && e.getKeyCode() <= KeyEvent.KEYCODE_DPAD_RIGHT;
-        return info != null && playing() && pad ? GameActivity.current.dispatchKeyEvent(e) : super.dispatchKeyEvent(e);
+        return (info != null || keyboard != null) && playing() && pad ? GameActivity.current.dispatchKeyEvent(e) : super.dispatchKeyEvent(e);
     }
-    @Override public boolean dispatchGenericMotionEvent(MotionEvent e) { return info != null && playing() && e.isFromSource(InputDevice.SOURCE_JOYSTICK) ? GameActivity.current.dispatchGenericMotionEvent(e) : super.dispatchGenericMotionEvent(e); }
+    @Override public boolean dispatchGenericMotionEvent(MotionEvent e) { return (info != null || keyboard != null) && playing() && e.isFromSource(InputDevice.SOURCE_JOYSTICK) ? GameActivity.current.dispatchGenericMotionEvent(e) : super.dispatchGenericMotionEvent(e); }
 
     /** Nothing else can start while a job is running. */
     @Override LinearLayout tile(String t, String note, boolean main, Runnable r) { return super.tile(t, note, main, () -> { if (!busy) r.run(); }); }
@@ -155,13 +166,13 @@ public class MainActivity extends Screen implements DisplayManager.DisplayListen
             item(a, "Sign out", "", null, () -> { account.forget(); settings.edit().remove("ach_have").remove("ach_all").remove("synced_at").remove("last_play").apply(); achieved = null; draw(); tell("Signed out. To also remove this device from your account, open Steam Guard in the Steam app and check Authorized Devices."); });
         } else item(a, "Sign in", "For saves, mods, play time and achievements", null, () -> run(false, () -> { say("Connecting to Steam…"); try (Steam s = Steam.connect()) { signIn(s, "Cancel"); } return "Signed in to Steam."; }));
         if (ready) { group(a, "Saves"); item(a, "Back up saves", "", null, () -> pick(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/zip").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE, "tycoon-saves.zip"), SAVES_OUT)); item(a, "Import saves", "A backup, or your PC's .localstorage file", null, () -> open(SAVES_IN)); }
-        group(b, "Game"); if (ready && twoScreens()) item(b, "Game info on the other screen", "Sales and labs move off the game screen", infoWanted(this), () -> flip("other", infoWanted(this), "While you play, sales and labs show on the screen the game isn't using.", "Sales and labs stay on the game screen.")); item(b, ready ? "Update game from Steam" : "Download from Steam", "", null, this::steam); item(b, "Import game from a zip", "", null, () -> open(ZIP)); item(b, "Import game from a folder", "", null, this::folder); if (ready) item(b, "Add a mod from a zip", "", null, () -> open(MOD));
+        group(b, "Game"); if (ready && twoScreens()) item(b, "Game info on the other screen", "Sales and labs move off the game screen", infoWanted(this), () -> flip("other", infoWanted(this), "While you play, sales and labs show on the screen the game isn't using.", "Sales and labs stay on the game screen.")); if (ready) item(b, "Tycoon Runner keyboard", "Works with touch and the controller", ownKeyboard(this), () -> flip("keyboard", ownKeyboard(this), "Text boxes in the game open Tycoon Runner's keyboard.", "Text boxes in the game open Android's keyboard.")); item(b, ready ? "Update game from Steam" : "Download from Steam", "", null, this::steam); item(b, "Import game from a zip", "", null, () -> open(ZIP)); item(b, "Import game from a folder", "", null, this::folder); if (ready) item(b, "Add a mod from a zip", "", null, () -> open(MOD));
         group(b, "App"); if (update != null) item(b, "Update to " + update.version, "", null, this::update); else { LinearLayout l = row("Check for updates", "", null, "You have " + Updater.current(this), () -> { if (!busy) run(false, () -> { update = Updater.check(this); return update == null ? "You have the latest version." : "Version " + update.version + " is available."; }); }); b.addView(l, wide()); b.addView(rule()); }
         item(b, "Controls", "", null, () -> go(CONTROLS)); item(b, "Save diagnostic log", "", null, () -> pick(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("text/plain").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE, "tycoon-log.txt"), LOG)); item(b, "About and credits", "", null, () -> go(ABOUT));
     }
     private void group(LinearLayout to, String t) { TextView v = bold(t, 14, ORANGE); v.setPadding(dp(10), dp(16), 0, dp(4)); to.addView(v); }
     private void item(LinearLayout to, String t, String note, Boolean on, Runnable r) { to.addView(row(t, note, on, "", () -> { if (!busy) r.run(); }), wide()); to.addView(rule()); }
-    private void flip(String key, boolean was, String on, String off) { settings.edit().putBoolean(key, !was).apply(); draw(); tell((was ? off : on) + (playing() && !key.equals("cloud") && !key.equals("other") ? " This starts the next time you open the game." : "")); }
+    private void flip(String key, boolean was, String on, String off) { settings.edit().putBoolean(key, !was).apply(); draw(); tell((was ? off : on) + (playing() && !key.equals("cloud") && !key.equals("other") && !key.equals("keyboard") ? " This starts the next time you open the game." : "")); }
 
     private void achievements() {
         ProgressBar p = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal); p.setMax(achieved.items.size()); p.setProgress(achieved.unlocked()); p.setProgressTintList(android.content.res.ColorStateList.valueOf(GREEN)); p.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(0xFFBFB2A3)); p.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO); list.addView(p, gap(8));
@@ -171,7 +182,8 @@ public class MainActivity extends Screen implements DisplayManager.DisplayListen
     }
     /** Can be selected, so the controller can scroll through a long list. */
     private void entry(LinearLayout to, String t, String about) { LinearLayout l = row(t, about, null, "", () -> { }); l.setClickable(false); to.addView(l, wide()); to.addView(rule()); }
-    private void controls() { group(list, "In the game"); String[] c = {"Left stick", "Moves the pointer", "D-pad", "Jumps between buttons", "A", "Clicks. Hold it to drag", "B", "Goes back", "Start", "Opens the menu", "Right stick", "Scrolls", "L1 and R1", "Change room"}; for (int i = 0; i < c.length; i += 2) entry(list, c[i], c[i + 1]); }
+    private void controls() { group(list, "In the game"); String[] c = {"Left stick", "Moves the pointer", "D-pad", "Jumps between buttons", "A", "Clicks. Hold it to drag", "B", "Goes back", "Start", "Opens the menu", "Right stick", "Scrolls", "L1 and R1", "Change room"}; for (int i = 0; i < c.length; i += 2) entry(list, c[i], c[i + 1]);
+        group(list, "On the keyboard"); String[] k = {"Left stick or D-pad", "Chooses a key", "A", "Types it", "B", "Deletes", "X", "Space", "Y", "Capitals. Press twice to keep them on", "L1 and R1", "Move through the text", "Start", "Done"}; for (int i = 0; i < k.length; i += 2) entry(list, k[i], k[i + 1]); }
     private void about() {
         entry(list, "Tycoon Runner " + Updater.current(this), "Runs your own copy of Game Dev Tycoon from Steam. Free software under the GPL-3.0."); entry(list, "Unofficial", "Not affiliated with or endorsed by Greenheart Games or Valve. Game Dev Tycoon is a trademark of Greenheart Games.");
         entry(list, "Icon", "The Android robot is reproduced or modified from work created and shared by Google and used according to terms described in the Creative Commons 3.0 Attribution License.");

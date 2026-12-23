@@ -30,6 +30,7 @@ The PC game is HTML and JavaScript. `GameActivity` serves the imported folder to
   a second device joins. If both sides changed, the player chooses, and the replaced side is copied first. Saves under a running game are never changed.
 - `Screen.java` holds the look the app's own screens share: pure black for OLED, with a white outline on whatever the controller has selected.
 - `Info.java` and `assets/info.html` draw the game's panels on the second screen. `shim.js` sends them what to draw, and hides the originals only while that screen is showing.
+- `Keyboard.java` is the app's own keyboard, for touch and controllers. `shim.js` opens it when a text box is tapped, and makes the edits.
 - `PlayTime.java` tells Steam the game is running, only while it is on screen. Playing in two places signs an account off, so it waits while the
   account is in a game elsewhere.
 - Inside the game, Steam is a stand-in. Achievements go to the app, which stores them on Steam and tells the game only once Steam has them; until then the game sends them again whenever a save is loaded. Steam replaces up to 32 achievements with every write, so `Achievements.java` always starts from a fresh read, only adds, and reads back afterwards.

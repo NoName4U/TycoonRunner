@@ -185,6 +185,36 @@
   };
   window.__room = function (k) { var e = new KeyboardEvent('keyup', { bubbles: true, keyCode: k, which: k }); document.dispatchEvent(e); };
 
+  // ---- typing ----
+  // Tapping a text box opens the app's keyboard, which sends its changes back here. Android's own keyboard is kept away unless Settings asks for it.
+  var typing = null, told = '', NAMES = { gameTitle: 'Game name', releaseGameNameInput: 'Game name', companyName: 'Company name', playerName: 'Your name', engineTitleInput: 'Engine name', consoleName: 'Console name', sharecodeInput: 'Share code' };
+  function box(e) { return e && e.nodeType === 1 && !e.readOnly && !e.disabled && (e.tagName === 'TEXTAREA' || e.tagName === 'INPUT' && /^(text|search|email|url|tel|number|password)$/.test(e.type)) ? e : null; }
+  function own() { return !!(B.keyboard && B.keyboard()); }
+  function tell() {
+    var e = typing, t = 'null'; if (!e && !told) return;
+    if (e && (document.activeElement !== e || !e.offsetWidth)) { typing = null; e = null; }
+    if (e) {
+      var name = NAMES[e.id] || String(e.className).split(' ').map(function (c) { return NAMES[c]; }).filter(Boolean)[0], at = null; try { at = e.selectionEnd; } catch (x) {}
+      t = JSON.stringify({ label: name || e.placeholder || 'Text', value: e.type === 'password' ? e.value.replace(/./g, '\u2022') : e.value, caret: at == null ? e.value.length : at, max: e.maxLength > 0 ? e.maxLength : 0, words: !!name && name !== 'Share code', look: window.tagMod ? document.body.classList.contains('dark-mode') ? 'dark' : 'light' : 'van' });
+    }
+    if (t !== told) { told = t; B.typing(t); } if (t === 'null') told = '';
+  }
+  // A tap's click can land on the element behind the text box, so go by where the finger went down.
+  var tapped = null, tappedAt = 0;
+  window.addEventListener('pointerdown', function (ev) { var e = tapped = box(ev.target); tappedAt = Date.now(); if (e) { if (own()) e.setAttribute('inputmode', 'none'); else e.removeAttribute('inputmode'); } }, true);
+  window.addEventListener('mousedown', function (ev) { if (tapped && ev.target !== tapped) ev.preventDefault(); }, true); // or the box loses focus
+  window.addEventListener('click', function (ev) {
+    if (!ev.isTrusted) return; var e = box(ev.target) || (Date.now() - tappedAt < 1500 ? tapped : null); tapped = null; if (!e || !e.offsetWidth) return;
+    if (document.activeElement !== e) e.focus(); if (!own()) { if (B.androidKeyboard) B.androidKeyboard(); return; } typing = e; told = ''; tell();
+  }, true);
+  setInterval(function () { if (typing) tell(); }, 200);
+  function edit(f) { var e = typing; if (!e) return; if (document.activeElement !== e) e.focus(); f(e); tell(); }
+  window.__type = function (t) { edit(function (e) { if (!document.execCommand('insertText', false, t)) { if (e.maxLength > 0 && e.value.length + t.length > e.maxLength) return; e.setRangeText(t, e.selectionStart, e.selectionEnd, 'end'); e.dispatchEvent(new Event('input', { bubbles: true })); } }); };
+  window.__erase = function () { edit(function () { document.execCommand('delete'); }); };
+  window.__caret = function (at) { edit(function (e) { try { e.setSelectionRange(at, at); } catch (x) {} }); };
+  window.__step = function (by) { edit(function (e) { try { var n = Math.max(0, Math.min(e.value.length, e.selectionEnd + by)); e.setSelectionRange(n, n); } catch (x) {} }); };
+  window.__typed = function () { var e = typing; if (e) e.blur(); typing = null; told = 'x'; tell(); };
+
   // ---- game info on the other screen ----
   // While the app shows these panels on a second screen (info.html), they are hidden here. If that screen goes away, they come back.
   var hide = document.createElement('style'), sent = null, showing = false;
