@@ -26,7 +26,7 @@ public class GameActivity extends Activity implements Choreographer.FrameCallbac
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b); current = this; store = new Store(this); Info.forget();
         if (!store.ready()) { finish(); return; }
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); turn(getResources().getConfiguration());
         getWindow().getAttributes().layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
         WebView.setWebContentsDebuggingEnabled((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0);
         android.content.pm.PackageInfo wv = WebView.getCurrentWebViewPackage(); store.log("--- start, " + Build.MODEL + ", Android " + Build.VERSION.RELEASE + ", WebView " + (wv == null ? "?" : wv.versionName) + ", display " + getWindowManager().getDefaultDisplay().getDisplayId() + " at " + getWindowManager().getDefaultDisplay().getRefreshRate() + " Hz");
@@ -48,7 +48,9 @@ public class GameActivity extends Activity implements Choreographer.FrameCallbac
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
     }
     @Override public void onWindowFocusChanged(boolean f) { super.onWindowFocusChanged(f); if (f) immersive(); }
-    @Override public void onConfigurationChanged(Configuration c) { super.onConfigurationChanged(c); immersive(); }
+    @Override public void onConfigurationChanged(Configuration c) { super.onConfigurationChanged(c); turn(c); immersive(); }
+    /** The game stays the way up its screen already is: the tilt sensor can read a handheld's lid as upside down. Only a screen held upright, like a phone, is turned. */
+    private void turn(Configuration c) { if (c.orientation == Configuration.ORIENTATION_PORTRAIT) setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE); }
     @Override protected void onPause() { super.onPause(); release(); lx = ly = rx = ry = 0; }
     /** Only while the game is on screen. */
     private void countTime() {

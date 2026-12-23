@@ -12,7 +12,7 @@
         </activity>
         <activity android:name=".WorkshopActivity" android:exported="false" android:label="Steam Workshop" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|density|uiMode"/>
         <activity android:name=".GameActivity" android:exported="false" android:launchMode="singleTask" android:taskAffinity="app.tycoonrunner.game"
-            android:screenOrientation="sensorLandscape" android:resizeableActivity="true" android:windowSoftInputMode="adjustPan"
+            android:screenOrientation="locked" android:resizeableActivity="true" android:windowSoftInputMode="adjustPan"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|density|uiMode|touchscreen|fontScale|locale|layoutDirection|colorMode"/>
         <receiver android:name=".Updater$Result" android:exported="false"/>
     </application>
