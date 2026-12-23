@@ -8,21 +8,28 @@ import android.net.Uri;
 import android.os.*;
 import android.view.*;
 import android.widget.*;
+import java.io.*;
+import java.util.concurrent.*;
 
 /** Start screen: import the game, mods and saves, then choose which screen to play on. */
 public class MainActivity extends Activity implements DisplayManager.DisplayListener {
     static final int ZIP = 1, FOLDER = 2, MOD = 3, SAVES_IN = 4, SAVES_OUT = 5, LOG = 6;
     interface Job { String run() throws Exception; }
-    private Store store; private LinearLayout list; private TextView status; private boolean busy; private Updater.Release update; private SteamAccount account; private Thread worker;
+    private Store store; private LinearLayout list; private TextView status; private boolean busy; private Updater.Release update; private SteamAccount account; private Thread worker; private SharedPreferences settings;
 
     @Override protected void onCreate(Bundle b) {
-        super.onCreate(b); store = new Store(this); account = new SteamAccount(this);
+        super.onCreate(b); store = new Store(this); account = new SteamAccount(this); settings = getSharedPreferences("settings", MODE_PRIVATE);
         ScrollView s = new ScrollView(this); s.setFitsSystemWindows(true);
         list = new LinearLayout(this); list.setOrientation(LinearLayout.VERTICAL); int d = dp(20); list.setPadding(d, d, d, d); s.addView(list); setContentView(s); draw();
         new Thread(() -> { try { Updater.Release r = Updater.check(this); if (r != null) runOnUiThread(() -> { update = r; if (!isDestroyed()) draw(); }); } catch (Exception e) { store.log("update check: " + e); } }).start(); // offline is fine, just skip it
         getSystemService(DisplayManager.class).registerDisplayListener(this, null);
     }
     @Override protected void onDestroy() { getSystemService(DisplayManager.class).unregisterDisplayListener(this); super.onDestroy(); }
+    /** Leaving the game brings this screen up when there are saves to upload. */
+    @Override protected void onResume() {
+        super.onResume(); if (busy || !store.ready() || !account.saved() || !cloudOn(this) || !online()) return;
+        new Thread(() -> { if (cloud(store).pending()) runOnUiThread(() -> { if (busy || isDestroyed()) return; run(false, () -> sync(GameActivity.current != null, false)); showProgress("Skip"); }); }).start();
+    }
     @Override public void onDisplayAdded(int i) { draw(); }
     @Override public void onDisplayRemoved(int i) { draw(); }
     @Override public void onDisplayChanged(int i) { }
@@ -39,11 +46,13 @@ public class MainActivity extends Activity implements DisplayManager.DisplayList
             if (ds.length < 2) button("Play", () -> play(Display.DEFAULT_DISPLAY));
             else for (Display x : ds) { Display.Mode m = x.getMode(); int w = Math.max(m.getPhysicalWidth(), m.getPhysicalHeight()), h = Math.min(m.getPhysicalWidth(), m.getPhysicalHeight());
                 button("Play on " + (x.getDisplayId() == Display.DEFAULT_DISPLAY ? "main screen" : "second screen") + " (" + w + "×" + h + ")", () -> play(x.getDisplayId())); }
+            button("Steam Workshop mods", this::workshop);
             button("Add a mod (zip)", () -> open(MOD));
             button("Import saves (PC .localstorage file or backup)", () -> open(SAVES_IN));
             button("Back up saves", () -> { Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/zip").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE, "tycoon-saves.zip"); pick(i, SAVES_OUT); });
         }
         button(ready ? "Update game from Steam" : "Download from Steam", this::steam);
+        if (account.saved()) button("Steam Cloud saves: " + (cloudOn(this) ? "on" : "off"), () -> { settings.edit().putBoolean("cloud", !cloudOn(this)).apply(); draw(); status.setText(cloudOn(this) ? "Saves will sync when you press Play and when you exit the game." : "Saves will stay on this device."); });
         if (account.saved()) button("Sign out of Steam", () -> { account.forget(); draw(); status.setText("Signed out. To also remove this device from your account, open Steam Guard in the Steam app and check Authorized Devices."); });
         button(ready ? "Re-import game (zip)" : "Import game (zip)", () -> open(ZIP));
         button(ready ? "Re-import game (folder)" : "Import game (folder)", () -> pick(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), FOLDER));
@@ -56,7 +65,13 @@ public class MainActivity extends Activity implements DisplayManager.DisplayList
     private void open(int code) { pick(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE), code); }
     private void pick(Intent i, int code) { try { startActivityForResult(i, code); } catch (ActivityNotFoundException e) { status.setText("This device has no file picker."); } }
 
+    /** Syncs with Steam first when it can. Playing never depends on it. */
     private void play(int display) {
+        if (GameActivity.current != null || !account.saved() || !online()) { launch(display); return; }
+        run(false, () -> { try { return sync(false, true); } catch (Exception e) { store.log("sync " + android.util.Log.getStackTraceString(e)); return Thread.currentThread().isInterrupted() ? "Playing without syncing." : "Couldn't sync with Steam: " + e.getMessage(); } }, () -> launch(display));
+        showProgress("Play without syncing");
+    }
+    private void launch(int display) {
         Intent i = new Intent(this, GameActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         try { startActivity(i, ActivityOptions.makeBasic().setLaunchDisplayId(display).toBundle()); }
         catch (RuntimeException e) { status.setText("Android refused to open the game on that screen (" + e.getMessage() + "). Try the other one."); }
@@ -74,17 +89,56 @@ public class MainActivity extends Activity implements DisplayManager.DisplayList
             case LOG: run(false, () -> { store.exportLog(u); return "Log saved."; }); break;
         }
     }
+    static String device() { return "Tycoon Runner (" + Build.MODEL + ")"; }
+    static boolean cloudOn(Context c) { return c.getSharedPreferences("settings", MODE_PRIVATE).getBoolean("cloud", true); }
+    static Cloud cloud(Store s) { return new Cloud(s.saves, s.cloudDir()); }
+    private boolean online() { return getSystemService(android.net.ConnectivityManager.class).getActiveNetwork() != null; }
+    /** Signs in, showing the QR code if this device has no saved sign-in. */
+    private void signIn(Steam s, String cancel) throws IOException {
+        Steam.Account a = account.load();
+        if (a == null) { a = s.signIn(device(), u -> runOnUiThread(() -> showQr(u))); account.save(a); new File(store.cloudDir(), "synced").delete(); } // may be a different account, so compare its saves afresh
+        String name = a.name; runOnUiThread(() -> showProgress(cancel)); say("Signing in as " + name + "…");
+        try { s.logOn(a, device()); } catch (Steam.SignInExpired e) { account.forget(); throw e; }
+    }
     private void steam() {
         run(true, () -> {
-            String device = "Tycoon Runner (" + Build.MODEL + ")"; say("Connecting to Steam…");
-            try (Steam s = Steam.connect()) {
-                Steam.Account a = account.load();
-                if (a == null) { a = s.signIn(device, u -> runOnUiThread(() -> showQr(u))); account.save(a); }
-                runOnUiThread(this::showProgress); say("Signing in as " + a.name + "…");
-                try { s.logOn(a, device); } catch (Steam.SignInExpired e) { account.forget(); throw e; }
-                say("Checking the game…"); return store.downloadGame(s, this::say) ? "Game installed from Steam." : "The game is up to date.";
-            }
+            say("Connecting to Steam…");
+            try (Steam s = Steam.connect()) { signIn(s, "Cancel"); say("Checking the game…"); return store.downloadGame(s, this::say) ? "Game installed from Steam." : "The game is up to date."; }
         });
+    }
+    private void workshop() {
+        if (GameActivity.current != null) { status.setText("Save and exit the game first, then change your mods."); return; }
+        Runnable open = () -> startActivity(new Intent(this, WorkshopActivity.class)); if (account.saved()) { open.run(); return; }
+        boolean[] ok = {false}; run(false, () -> { say("Connecting to Steam…"); try (Steam s = Steam.connect()) { signIn(s, "Cancel"); } ok[0] = true; return "Signed in to Steam."; }, () -> { if (ok[0]) open.run(); });
+    }
+    /** Saves both ways, then the account's Workshop mods. A problem with one doesn't stop the other. */
+    private String sync(boolean playing, boolean mods) throws IOException {
+        say("Connecting to Steam…"); java.util.List<String> out = new java.util.ArrayList<>();
+        try (Steam s = Steam.connect()) {
+            signIn(s, mods ? "Play without syncing" : "Skip");
+            if (cloudOn(this)) try { say("Syncing saves…"); String m = cloud(store).sync(new SteamCloud(s, Steam.GAME, device()), playing, this::ask); if (!m.isEmpty()) out.add(m); } catch (IOException e) { part(e, "Saves didn't sync: ", out); }
+            if (mods) try { say("Checking your Workshop mods…"); String m = store.mods().sync(new Workshop(s).subscribed(), s.http, this::say); if (!m.isEmpty()) out.add("Workshop: " + m + "."); } catch (IOException e) { part(e, "Mods didn't sync: ", out); }
+        }
+        return out.isEmpty() ? "Everything is in sync with Steam." : String.join(" ", out);
+    }
+    private void part(IOException e, String what, java.util.List<String> out) throws IOException { if (Thread.currentThread().isInterrupted()) throw e; store.log("sync " + android.util.Log.getStackTraceString(e)); out.add(what + e.getMessage()); }
+    private Cloud.Choice ask(byte[] cloud, byte[] here) throws IOException {
+        CompletableFuture<Cloud.Choice> f = new CompletableFuture<>(); AlertDialog[] d = {null};
+        runOnUiThread(() -> { if (isFinishing() || isDestroyed()) { f.complete(Cloud.Choice.LATER); return; }
+            d[0] = new AlertDialog.Builder(this).setTitle("Which saves do you want to keep?").setMessage("Steam Cloud and this device have different saves.\n\nSteam Cloud:\n" + describe(cloud) + "\n\nThis device:\n" + describe(here) + "\n\nThe one you pick replaces the other. A copy of the replaced saves goes into Back up saves.")
+                .setPositiveButton("Steam Cloud", (x, w) -> f.complete(Cloud.Choice.CLOUD)).setNegativeButton("This device", (x, w) -> f.complete(Cloud.Choice.DEVICE)).setNeutralButton("Later", (x, w) -> f.complete(Cloud.Choice.LATER)).setCancelable(false).show(); });
+        try { return f.get(); } catch (InterruptedException e) { Thread.currentThread().interrupt(); runOnUiThread(() -> { if (d[0] != null && !isDestroyed()) d[0].dismiss(); }); throw new InterruptedIOException("Cancelled"); } catch (ExecutionException e) { throw new IOException(e); }
+    }
+    /** Lists the saves in a "general" file: company, then when it was saved. */
+    static String describe(byte[] general) {
+        StringBuilder b = new StringBuilder();
+        if (general != null) try {
+            org.json.JSONObject g = new org.json.JSONObject(new String(general, java.nio.charset.StandardCharsets.UTF_8));
+            for (String k : new String[]{"auto", "1", "2", "3", "4", "5"}) { String v = g.optString(k); if (!v.startsWith("{")) continue; org.json.JSONObject o = new org.json.JSONObject(v); String n = o.optString("companyName", o.optString("name")), t = o.optString("saveTime", o.optString("date"));
+                try { t = java.time.format.DateTimeFormatter.ofLocalizedDateTime(java.time.format.FormatStyle.MEDIUM, java.time.format.FormatStyle.SHORT).format(java.time.Instant.parse(t).atZone(java.time.ZoneId.systemDefault())); } catch (java.time.DateTimeException e) { /* show it as it is */ }
+                b.append(b.length() == 0 ? "" : "\n").append("• ").append(k.equals("auto") ? "Autosave" : "Slot " + k).append(": ").append(n.isEmpty() ? "unnamed" : n).append(t.isEmpty() ? "" : ", " + t); }
+        } catch (org.json.JSONException e) { return "(couldn't read the list of saves)"; }
+        return b.length() == 0 ? "(no saves listed)" : b.toString();
     }
     private void say(String t) { runOnUiThread(() -> status.setText(t)); }
     private void showQr(String url) {
@@ -93,10 +147,10 @@ public class MainActivity extends Activity implements DisplayManager.DisplayList
         text("On your phone, open the Steam app, tap Steam Guard, then scan this code. Tycoon Runner never sees your password.", 15);
         ImageView v = new ImageView(this); v.setImageBitmap(qr(url)); v.setContentDescription("Steam sign-in code"); list.addView(v, new LinearLayout.LayoutParams(dp(240), dp(240)));
         live("Approve in the Steam app on this device", () -> { try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).setPackage("com.valvesoftware.android.steam.community")); } catch (ActivityNotFoundException e) { status.setText("The Steam app isn't installed on this device."); } });
-        cancelButton(); status = text("Waiting for approval…", 15);
+        cancelButton("Cancel"); status = text("Waiting for approval…", 15);
     }
-    private void showProgress() { if (!busy) return; list.removeAllViews(); text("Steam", 26); status = text("", 15); cancelButton(); }
-    private void cancelButton() { live("Cancel", () -> { if (worker != null) worker.interrupt(); status.setText("Cancelling…"); }); }
+    private void showProgress(String cancel) { if (!busy) return; list.removeAllViews(); text("Steam", 26); status = text("Connecting to Steam…", 15); cancelButton(cancel); }
+    private void cancelButton(String t) { live(t, () -> { if (worker != null) worker.interrupt(); status.setText("Stopping…"); }); }
     /** A button that works while a job is running. */
     private void live(String t, Runnable r) { Button b = new Button(this); b.setText(t); b.setAllCaps(false); b.setOnClickListener(v -> r.run()); list.addView(b); }
     private static Bitmap qr(String url) {
@@ -110,12 +164,13 @@ public class MainActivity extends Activity implements DisplayManager.DisplayList
         Updater.Release r = update;
         run(false, () -> { Updater.install(this, Updater.download(this, r, t -> runOnUiThread(() -> status.setText(t)))); return "Android will ask you to confirm the update."; });
     }
-    private void run(boolean stopGame, Job j) {
+    private void run(boolean stopGame, Job j) { run(stopGame, j, null); }
+    private void run(boolean stopGame, Job j, Runnable after) {
         if (stopGame && GameActivity.current != null) GameActivity.current.finishAndRemoveTask(); // it would write old data back
         busy = true; status.setText("Working…"); getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         worker = new Thread(() -> {
-            String m; try { m = j.run(); } catch (Exception e) { if (Thread.currentThread().isInterrupted()) m = "Cancelled. A partial download is kept, so you can continue later."; else { store.log("job failed " + android.util.Log.getStackTraceString(e)); m = "Didn't work: " + e.getMessage(); } }
-            String msg = m; runOnUiThread(() -> { busy = false; if (isDestroyed()) return; getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); draw(); status.setText(msg); });
+            String m; try { m = j.run(); } catch (Exception e) { if (Thread.currentThread().isInterrupted()) m = "Stopped."; else { store.log("job failed " + android.util.Log.getStackTraceString(e)); m = "Didn't work: " + e.getMessage(); } }
+            String msg = m; runOnUiThread(() -> { busy = false; if (isDestroyed()) return; getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); draw(); status.setText(msg); if (after != null) after.run(); });
         }); worker.start();
     }
 }

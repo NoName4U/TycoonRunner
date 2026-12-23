@@ -10,6 +10,8 @@ Unofficial, and not affiliated with or endorsed by Greenheart Games. **No game f
    Or copy your PC `Game Dev Tycoon` folder, or a zip of it, to the device and import that.
 3. Play.
 
+With a Steam sign-in, **Steam Workshop mods** browses the Workshop and adds mods, and saves sync with Steam Cloud when you press Play and when you exit.
+
 The app checks this repo for new releases when it opens. Android asks you to confirm each update.
 
 ## How it works
@@ -20,6 +22,10 @@ The PC game is HTML and JavaScript. `GameActivity` serves the imported folder to
 - `Steam.java` signs in and downloads the Windows depot with [JavaSteam](https://github.com/Longi94/JavaSteam). It reuses files whose hash
   matches, so downloads resume and updates only fetch changes. It has no Android code, so it can be tested on a desktop JVM.
 - Sign-in is by QR code only. `SteamAccount` encrypts the token with the Android Keystore. Never log it or expose it to the game's page.
+- `Workshop.java` lists and subscribes, `Mods.java` installs. Downloads are checked against the SHA-1 in Steam's link. Only mods the app installed
+  are removed when a subscription ends, and never because of an empty reply.
+- `Cloud.java` decides which way saves sync; `SteamCloud.java` moves them. It runs outside the game, whose own cloud code can overwrite saves when
+  a second device joins. If both sides changed, the player chooses, and the replaced side is copied first. Saves under a running game are never changed.
 - Inside the game, Steam is still a stub. Achievements are never confirmed, so the game keeps them queued for later.
 - **Workshop sync must fail, never return an empty list.** The game deletes any Workshop mod missing from a successful reply.
 - `file://` is stripped from mod scripts as they are served.
@@ -40,6 +46,8 @@ To release: raise `versionCode` and `versionName`, rewrite `RELEASE_NOTES.md`, a
   The game steps have not run: WebView crashed on that emulator even on a blank page.
 - `DeviceCheck` with `-e mode steam`: real Steam without an account. Passed on an Android 11 emulator: encrypted sign-in storage, finding the
   game's depot, and downloading a free package. Signing in and downloading the game itself need an account that owns it.
+- The Workshop and cloud code has no Android code either. Checked on a desktop JVM: 45 real mods installed, and every sync case against a stand-in cloud.
+  Listing an account's subscriptions and real cloud transfers need an account that owns the game.
 - `StoreTest` (unit tests): written but not yet run, because Robolectric's runtime couldn't be downloaded.
 
 ## License

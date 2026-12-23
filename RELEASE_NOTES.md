@@ -1,21 +1,17 @@
-The first public release of Tycoon Runner, which plays your own PC copy of Game Dev Tycoon on Android.
+**Steam Workshop**
+- Browse and search the Workshop in the app, and add or remove mods with one tap. Mods that need another mod bring it along.
+- Uses your own Steam subscriptions, so your PC and your device have the same mods. New subscriptions and updates arrive when you press Play.
+- Turn mods on in the game under Mods, as on the PC.
 
-**Get the game from Steam**
-- Sign in with a QR code from the Steam app. Tycoon Runner never sees your password.
-- Download the game straight to your device, using the Steam account that owns it.
-- Interrupted downloads continue where they stopped, and updates only fetch what changed.
-- You can still import a copy of your PC game folder instead.
+**Steam Cloud saves**
+- Saves sync when you press Play and when you use the game's Exit button.
+- If your PC and your device have different saves, the app shows both and asks which to keep. Copies of the replaced saves are included in **Back up saves**.
+- You can turn this off on the start screen. Without internet, the game plays as usual and syncs later.
 
-**Play**
-- Works with touch or a gamepad, on either screen of a dual-screen device.
-- Supports Workshop mods: they come along when you import your PC folder, or you can add them as zip files.
-- Import saves from your PC, and back up your saves.
+**This is the first version with cloud saves, so tap Back up saves before your first sync, and copy your PC saves too if they matter to you.**
 
-**Updates**
-- The app checks for new versions when it opens. Android asks you to confirm each one.
+**Not working yet:** Steam achievements.
 
-**Not working yet:** Steam achievements, Workshop downloads and Steam Cloud saves.
-
-**To install:** download `TycoonRunner-0.5.apk` below and open it on your device (Android 10 or later). It installs over earlier versions and keeps your game and saves.
+**To install:** open Tycoon Runner and tap **Update to 0.6**, or download `TycoonRunner-0.6.apk` below (Android 10 or later). Your game and saves stay.
 
 Unofficial, and not affiliated with Greenheart Games. No game files are included: you need to own Game Dev Tycoon.

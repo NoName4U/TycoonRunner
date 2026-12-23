@@ -1,14 +1,16 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- For the app's own update check only. GameActivity keeps the game and its mods offline. -->
+    <!-- For the app itself: Steam and update checks. GameActivity keeps the game and its mods offline. -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <application android:label="Tycoon Runner" android:icon="@drawable/icon" android:allowBackup="false" android:theme="@style/App">
-        <activity android:name=".MainActivity" android:exported="true" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|density|uiMode">
+        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|density|uiMode">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <activity android:name=".WorkshopActivity" android:exported="false" android:label="Steam Workshop" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|density|uiMode"/>
         <activity android:name=".GameActivity" android:exported="false" android:launchMode="singleTask" android:taskAffinity="app.tycoonrunner.game"
             android:screenOrientation="sensorLandscape" android:resizeableActivity="true" android:windowSoftInputMode="adjustPan"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|density|uiMode|touchscreen|fontScale|locale|layoutDirection|colorMode"/>

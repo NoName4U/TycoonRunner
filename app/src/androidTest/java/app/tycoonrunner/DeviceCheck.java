@@ -30,10 +30,10 @@ public class DeviceCheck extends Instrumentation {
     /** Real Steam, no account: am instrument -w -e mode steam. Checks the encrypted sign-in and downloads a free package. */
     void steamCheck() throws Exception {
         Context c = getTargetContext(); SteamAccount a = new SteamAccount(c); boolean had = a.saved();
-        if (!had) { a.save(new Steam.Account("someone", "secret-token")); Steam.Account b = new SteamAccount(c).load(); say("account round trip " + (b != null && b.name.equals("someone") && b.token.equals("secret-token")) + ", encrypted " + !Store.read(new File(c.getFilesDir(), "steam-account")).contains("secret")); a.forget(); say("forgotten " + (new SteamAccount(c).load() == null)); }
-        File to = new File(c.getCacheDir(), "steam-test"); Store.delete(to); long t = SystemClock.uptimeMillis();
+        if (!had) { a.save(new Steam.Account("someone", "secret-token")); Steam.Account b = new SteamAccount(c).load(); say("account round trip " + (b != null && b.name.equals("someone") && b.token.equals("secret-token")) + ", encrypted " + !Disk.read(new File(c.getFilesDir(), "steam-account")).contains("secret")); a.forget(); say("forgotten " + (new SteamAccount(c).load() == null)); }
+        File to = new File(c.getCacheDir(), "steam-test"); Disk.delete(to); long t = SystemClock.uptimeMillis();
         try (Steam s = Steam.connect()) { s.logOnAnonymous(); say("logged on in " + (SystemClock.uptimeMillis() - t) + " ms, game depots " + Steam.build(s.depots(Steam.GAME)).trim()); long[] n = {0, 0}; s.download(1007, s.depots(1007), to, null, x -> true, (d, all) -> { synchronized (n) { n[0] = Math.max(n[0], d); n[1] = all; } }); say("downloaded " + n[0] + " of " + n[1] + ", files " + to.list().length + ", " + (SystemClock.uptimeMillis() - t) / 1000 + "s"); }
-        finally { Store.delete(to); }
+        finally { Disk.delete(to); }
     }
     @Override public void onStart() {
         try {

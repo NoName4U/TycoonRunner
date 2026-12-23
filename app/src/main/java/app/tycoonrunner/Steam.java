@@ -8,6 +8,7 @@ import in.dragonbra.javasteam.steam.cdn.*;
 import in.dragonbra.javasteam.steam.handlers.steamapps.*;
 import in.dragonbra.javasteam.steam.handlers.steamapps.callback.*;
 import in.dragonbra.javasteam.steam.handlers.steamcontent.SteamContent;
+import in.dragonbra.javasteam.steam.handlers.steamunifiedmessages.callback.ServiceMethodResponse;
 import in.dragonbra.javasteam.steam.handlers.steamuser.*;
 import in.dragonbra.javasteam.steam.handlers.steamuser.callback.LoggedOnCallback;
 import in.dragonbra.javasteam.steam.steamclient.SteamClient;
@@ -37,14 +38,16 @@ final class Steam implements Closeable {
     static class SignInExpired extends IOException { SignInExpired(String m) { super(m); } }
     static class Depot { int id; long manifest; }
 
-    private final OkHttpClient http = new OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build();
-    private final SteamClient client; private final CallbackManager callbacks; private final Thread pump;
+    final OkHttpClient http = new OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build();
+    final SteamClient client; private final CallbackManager callbacks; private final Thread pump;
     private final CompletableFuture<Void> connected = new CompletableFuture<>(); private final CompletableFuture<EResult> loggedOn = new CompletableFuture<>();
-    private volatile CompletableFuture<?> waiting; private volatile boolean open = true; private int tries; private volatile Throwable failure;
+    private volatile CompletableFuture<?> waiting; private volatile boolean open = true; private int tries; private volatile Throwable failure; private volatile boolean gone;
 
     static Steam connect() throws IOException {
-        Steam s = new Steam();
-        try { s.await(s.connected, 60); return s; } catch (InterruptedIOException e) { s.close(); throw e; } catch (IOException e) { s.close(); throw new IOException("Couldn't reach Steam. Check your internet connection.", e); }
+        for (int t = 1; ; t++) { // now and then an attempt gets no answer at all, and a fresh one works
+            Steam s = new Steam();
+            try { s.await(s.connected, 20); return s; } catch (InterruptedIOException e) { s.close(); throw e; } catch (IOException e) { s.close(); if (t == 3 || !(e.getCause() instanceof TimeoutException)) throw new IOException("Couldn't reach Steam. Check your internet connection.", e); }
+        }
     }
     private Steam() {
         client = new SteamClient(SteamConfiguration.create(b -> { b.withHttpClient(http); b.withProtocolTypes(ProtocolTypes.WEB_SOCKET); b.withConnectionFactory((c, t) -> new Socket(http, e -> failure = e)); }));
@@ -52,7 +55,7 @@ final class Steam implements Closeable {
         callbacks.subscribe(ConnectedCallback.class, c -> connected.complete(null));
         callbacks.subscribe(DisconnectedCallback.class, c -> {
             if (open && !connected.isDone() && ++tries < 8) { client.connect(); return; } // JavaSteam remembers which servers failed
-            IOException e = new IOException("Steam closed the connection", failure); connected.completeExceptionally(e); loggedOn.completeExceptionally(e); CompletableFuture<?> w = waiting; if (w != null) w.completeExceptionally(e);
+            gone = true; IOException e = new IOException("Steam closed the connection", failure); connected.completeExceptionally(e); loggedOn.completeExceptionally(e); CompletableFuture<?> w = waiting; if (w != null) w.completeExceptionally(e);
         });
         callbacks.subscribe(LoggedOnCallback.class, c -> loggedOn.complete(c.getResult()));
         pump = new Thread(() -> { while (open) callbacks.runWaitCallbacks(500L); }, "steam"); pump.setDaemon(true); pump.start();
@@ -60,7 +63,13 @@ final class Steam implements Closeable {
     }
     @Override public void close() { open = false; try { client.disconnect(); } catch (RuntimeException e) { /* already closed */ } http.dispatcher().executorService().shutdown(); http.connectionPool().evictAll(); }
 
-    private <T> T await(CompletableFuture<T> f, long secs) throws IOException {
+    boolean alive() { return open && !gone; }
+    long me() { return client.getSteamID().convertToUInt64(); }
+    /** Calls one of Steam's services and returns the reply. */
+    <T extends com.google.protobuf.GeneratedMessage.Builder<T>> T call(AsyncJobSingle<ServiceMethodResponse<T>> job, String what) throws IOException {
+        ServiceMethodResponse<T> r = await(job.toFuture(), 30); if (r.getResult() != EResult.OK) throw new IOException("Steam didn't " + what + " (" + r.getResult() + ")"); return r.getBody();
+    }
+    <T> T await(CompletableFuture<T> f, long secs) throws IOException {
         waiting = f;
         try { return f.get(secs, TimeUnit.SECONDS); }
         catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new InterruptedIOException("Cancelled"); }
@@ -138,12 +147,12 @@ final class Steam implements Closeable {
             long code = await(content.getManifestRequestCode(d.id, app, d.manifest, "public", null, GlobalScope.INSTANCE), 30);
             if (code == 0) throw new IOException("Steam didn't allow the download. Does this account own the game?");
             DepotManifest m;
-            try (ZipInputStream z = new ZipInputStream(new ByteArrayInputStream(get(servers, "depot/" + d.id + "/manifest/" + Long.toUnsignedString(d.manifest) + "/5/" + Long.toUnsignedString(code))))) { if (z.getNextEntry() == null) throw new IOException("Steam sent an empty file list"); m = DepotManifest.deserialize(new ByteArrayInputStream(Store.all(z))); }
+            try (ZipInputStream z = new ZipInputStream(new ByteArrayInputStream(get(servers, "depot/" + d.id + "/manifest/" + Long.toUnsignedString(d.manifest) + "/5/" + Long.toUnsignedString(code))))) { if (z.getNextEntry() == null) throw new IOException("Steam sent an empty file list"); m = DepotManifest.deserialize(new ByteArrayInputStream(Disk.all(z))); }
             if (m.getFilenamesEncrypted() && !m.decryptFilenames(k.getDepotKey())) throw new IOException("Couldn't read Steam's file list");
             for (FileData f : m.getFiles()) {
                 String n = f.getFileName().replace('\\', '/');
                 if (f.getFlags().contains(EDepotFileFlag.Directory) || f.getLinkTarget() != null && !f.getLinkTarget().isEmpty() || !wanted.test(n)) continue;
-                Item i = new Item(); i.f = f; i.depot = d.id; i.key = k.getDepotKey(); i.to = Store.inside(to, n); items.put(n.toLowerCase(Locale.ROOT), i);
+                Item i = new Item(); i.f = f; i.depot = d.id; i.key = k.getDepotKey(); i.to = Disk.inside(to, n); items.put(n.toLowerCase(Locale.ROOT), i);
             }
         }
         long total = 0; for (Item i : items.values()) total += i.f.getTotalSize();
@@ -153,7 +162,7 @@ final class Steam implements Closeable {
         final long all = total; AtomicLong done = new AtomicLong(); progress.accept(0L, all);
         ExecutorService pool = Executors.newFixedThreadPool(8); ExecutorCompletionService<Void> cs = new ExecutorCompletionService<>(pool);
         try {
-            for (Item i : items.values()) cs.submit(() -> { fetch(i, have == null ? null : Store.inside(have, to.toPath().relativize(i.to.toPath()).toString()), servers, n -> progress.accept(done.addAndGet(n), all)); return null; });
+            for (Item i : items.values()) cs.submit(() -> { fetch(i, have == null ? null : Disk.inside(have, to.toPath().relativize(i.to.toPath()).toString()), servers, n -> progress.accept(done.addAndGet(n), all)); return null; });
             for (int n = 0; n < items.size(); n++) cs.take().get();
         } catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new InterruptedIOException("Cancelled");
         } catch (ExecutionException e) { throw e.getCause() instanceof IOException ? (IOException) e.getCause() : new IOException(e.getCause().toString(), e.getCause());
@@ -194,7 +203,7 @@ final class Steam implements Closeable {
         }
         throw last;
     }
-    private static String hex(byte[] b) { StringBuilder s = new StringBuilder(); for (byte x : b) s.append(String.format("%02x", x)); return s.toString(); }
+    static String hex(byte[] b) { StringBuilder s = new StringBuilder(); for (byte x : b) s.append(Character.forDigit(x >> 4 & 15, 16)).append(Character.forDigit(x & 15, 16)); return s.toString(); }
 
     /** JavaSteam 1.8.0's own WebSocket connection needs all of ktor. OkHttp is already here. */
     private static class Socket extends Connection {

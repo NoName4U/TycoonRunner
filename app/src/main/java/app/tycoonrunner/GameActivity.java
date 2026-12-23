@@ -69,8 +69,8 @@ public class GameActivity extends Activity implements Choreographer.FrameCallbac
                 File f = store.resolve(p.replaceFirst("^/+https?:/+[^/]+", "")); // some mods prefix "/" to a full URL
                 if (f == null || !f.isFile()) { store.log("404 " + p); return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", Collections.emptyMap(), new ByteArrayInputStream(new byte[0])); }
                 String n = f.getName().toLowerCase(Locale.ROOT), type = type(n);
-                if (n.equals("defaultbrowser.html")) return reply(type, text(Store.read(f).replaceFirst("<meta name=\"viewport\"[^>]*>", "").replaceFirst("(?i)<head[^>]*>", "$0<meta name=\"viewport\" content=\"width=" + viewportWidth() + ",user-scalable=no\"><script src=\"/shim.js\"></script>")));
-                if (p.matches("/game/mods(_ws)?/.*") && (n.endsWith(".js") || n.endsWith(".css"))) return reply(type, text(Store.read(f).replace("file://", "")));
+                if (n.equals("defaultbrowser.html")) return reply(type, text(Disk.read(f).replaceFirst("<meta name=\"viewport\"[^>]*>", "").replaceFirst("(?i)<head[^>]*>", "$0<meta name=\"viewport\" content=\"width=" + viewportWidth() + ",user-scalable=no\"><script src=\"/shim.js\"></script>")));
+                if (p.matches("/game/mods(_ws)?/.*") && (n.endsWith(".js") || n.endsWith(".css"))) return reply(type, text(Disk.read(f).replace("file://", "")));
                 return reply(type, new FileInputStream(f));
             } catch (IOException e) { store.log("500 " + p + " " + e); return new WebResourceResponse("text/plain", "utf-8", 500, "Error", Collections.emptyMap(), new ByteArrayInputStream(new byte[0])); }
         }
@@ -101,7 +101,10 @@ public class GameActivity extends Activity implements Choreographer.FrameCallbac
         @JavascriptInterface public boolean remove(String p) { File f = store.resolve(p); return f != null && !f.equals(store.game) && f.delete(); }
         @JavascriptInterface public boolean rename(String a, String b) { File f = store.resolve(a), t = store.resolve(b); return f != null && t != null && f.renameTo(t); }
         @JavascriptInterface public void openUrl(String u) { runOnUiThread(() -> external(u)); }
-        @JavascriptInterface public void quit() { runOnUiThread(GameActivity.this::finishAndRemoveTask); }
+        @JavascriptInterface public void quit() {
+            boolean upload = MainActivity.cloudOn(GameActivity.this) && new SteamAccount(GameActivity.this).saved() && MainActivity.cloud(store).pending();
+            runOnUiThread(() -> { if (upload) startActivity(new Intent(GameActivity.this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); finishAndRemoveTask(); });
+        }
     }
 
     // ---- gamepad ----
