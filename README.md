@@ -1,1 +1,40 @@
-# TycoonRunner
+# Tycoon Runner
+
+Runs your own PC copy of Game Dev Tycoon on Android, including Workshop mods. Built for the Retroid Pocket Duo; needs Android 10 or later.
+
+Unofficial, and not affiliated with or endorsed by Greenheart Games. **No game files are included:** you need to own the game.
+
+## Install
+1. Download the APK from [Releases](https://github.com/NoName4U/TycoonRunner/releases/latest) and open it on your device.
+2. Copy your PC `Game Dev Tycoon` folder, or a zip of it, to the device.
+3. Open Tycoon Runner, import the game, and play.
+
+The app checks this repo for new releases when it opens. Android asks you to confirm each update.
+
+## How it works
+The PC game is HTML and JavaScript. `GameActivity` serves the imported folder to a WebView, and
+`app/src/main/assets/shim.js` stands in for the desktop parts (`fs`, `path`, `nw.gui`, the Steam plugin).
+
+- Saves are files in the app's private storage, not WebView localStorage, which is too small.
+- Steam is a stub. Achievements are never confirmed, so the game keeps them queued for later.
+- **Workshop sync must fail, never return an empty list.** The game deletes any Workshop mod missing from a successful reply.
+- `file://` is stripped from mod scripts as they are served.
+- **The game and mods are offline.** Only the app itself uses the internet. `GameActivity` blocks the WebView's network,
+  and must keep doing so: mods are third-party code.
+- A Java `null` from the bridge reaches JavaScript as `undefined`. Test with `== null`.
+
+## Build
+`gradle assembleRelease` with the Android SDK (platform 35) and JDK 17+.
+
+Official builds are signed with a key that isn't in this repo (`app/sideload.keystore` and `keystore.properties`).
+Builds signed with another key can't install over an official one, and uninstalling deletes saves, so back them up first.
+
+To release: raise `versionCode` and `versionName`, build, then publish a GitHub release tagged `v<versionName>` with the APK attached.
+
+## Tests
+- `DeviceCheck` (androidTest): imports a real copy, then plays through the WebView. The import and PC save steps have passed on an Android 14 emulator.
+  The game steps have not run: WebView crashed on that emulator even on a blank page.
+- `StoreTest` (unit tests): written but not yet run, because Robolectric's runtime couldn't be downloaded.
+
+## License
+GPL-3.0, for the code in this repo only. Game Dev Tycoon belongs to Greenheart Games.

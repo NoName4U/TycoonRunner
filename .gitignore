@@ -1,0 +1,11 @@
+build/
+.gradle/
+local.properties
+# Signing key: never commit
+*.keystore
+*.jks
+keystore.properties
+*.apk
+# Game files belong to Greenheart Games: never commit
+*.zip
+*.localstorage
