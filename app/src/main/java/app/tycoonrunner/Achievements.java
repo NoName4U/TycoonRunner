@@ -20,19 +20,21 @@ final class Achievements {
         final Map<String, Item> items = new LinkedHashMap<>(); final Map<Integer, Integer> stats = new HashMap<>(); int crc;
         int unlocked() { int n = 0; for (Item i : items.values()) if (i.unlocked) n++; return n; }
     }
+    /** {@code have} are the ids Steam now has, {@code fresh} the ones that weren't unlocked before. */
+    static class Result { final Set<String> have = new LinkedHashSet<>(); final List<Item> fresh = new ArrayList<>(); State now; }
     interface Link { State read() throws IOException; /** False if someone else changed them since {@code from} was read. */ boolean write(State from, Map<Integer, Integer> values) throws IOException; }
     private final Link link;
     Achievements(Link l) { link = l; }
     Achievements(Steam s) { this(new Remote(s)); }
 
     State read() throws IOException { return link.read(); }
-    /** Unlocks what isn't yet, and returns the ids Steam now has. Ids Steam doesn't know are left out. */
-    Set<String> unlock(Collection<String> ids) throws IOException {
+    /** Unlocks what isn't yet, and reports what Steam now has. Ids Steam doesn't know are left out. */
+    Result unlock(Collection<String> ids) throws IOException {
         for (int t = 0; t < 3; t++) {
-            State s = link.read(); Map<Integer, Integer> values = new HashMap<>(); Set<String> known = new LinkedHashSet<>();
-            for (String id : ids) { Item i = s.items.get(id); if (i == null) continue; known.add(id); if (!i.unlocked) values.merge(i.stat, s.stats.getOrDefault(i.stat, 0) | 1 << i.bit, (a, b) -> a | b); }
-            if (values.isEmpty()) return known;
-            if (!link.write(s, values)) continue; State now = link.read(); kept(s, now); for (String id : known) if (!now.items.get(id).unlocked) throw new IOException("Steam didn't unlock " + id); return known;
+            State s = link.read(); Map<Integer, Integer> values = new HashMap<>(); Result out = new Result();
+            for (String id : ids) { Item i = s.items.get(id); if (i == null) continue; out.have.add(id); if (!i.unlocked) { out.fresh.add(i); values.merge(i.stat, s.stats.getOrDefault(i.stat, 0) | 1 << i.bit, (a, b) -> a | b); } }
+            out.now = s; if (values.isEmpty()) return out;
+            if (!link.write(s, values)) continue; State now = link.read(); kept(s, now); for (String id : out.have) if (!now.items.get(id).unlocked) throw new IOException("Steam didn't unlock " + id); out.now = now; return out;
         }
         throw new IOException("Your achievements kept changing. Try again.");
     }

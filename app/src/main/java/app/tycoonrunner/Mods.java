@@ -44,6 +44,7 @@ final class Mods {
             Files.move(fresh.toPath(), to.toPath()); known.setProperty(Long.toString(i.id), i.sha + " " + name); save(); return true;
         } finally { zip.delete(); Disk.delete(fresh); }
     }
+    int count() { return known.size(); }
     void remove(Workshop.Item i) throws IOException { File f = folder(i); if (f != null) Disk.delete(f); if (known.remove(Long.toString(i.id)) != null) save(); }
 
     /** Makes the installed mods match the subscriptions. One bad mod doesn't stop the rest. */

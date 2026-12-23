@@ -1,1 +1,10 @@
-<resources><style name="App" parent="android:Theme.Material.NoActionBar"><item name="android:windowBackground">#16202B</item><item name="android:colorAccent">#F7941D</item></style></resources>
+<resources>
+    <!-- Pure black, so OLED pixels are off. -->
+    <style name="Base" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:statusBarColor">@android:color/black</item>
+        <item name="android:navigationBarColor">@android:color/black</item>
+        <item name="android:colorAccent">@color/tycoon_orange</item>
+    </style>
+    <style name="App" parent="Base"/>
+</resources>

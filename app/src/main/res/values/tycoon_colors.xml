@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="tycoon_orange">#FFA41C</color>
+    <color name="tycoon_orange_deep">#F06A10</color>
+    <color name="tycoon_green">#3DDC84</color>
+    <color name="tycoon_red">#E8322E</color>
+    <color name="tycoon_ink">#3A2410</color>
+</resources>

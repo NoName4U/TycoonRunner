@@ -18,9 +18,9 @@ import org.json.*;
 
 /** Runs the game's own HTML/JS in a WebView, with shim.js standing in for node-webkit. */
 public class GameActivity extends Activity implements Choreographer.FrameCallback {
-    static GameActivity current;
+    static GameActivity current; volatile PlayTime time; final PlayTime.Session session = new PlayTime.Session(); boolean onScreen, leaving;
     static final String TAG = "TycoonRunner", HOST = "appassets.androidplatform.net", ORIGIN = "https://" + HOST; // reserved by Google for in-app content
-    private Store store; WebView web; private CursorView cursor; private PlayTime time; private final PlayTime.Earned earned = new PlayTime.Earned();
+    private Store store; WebView web; private CursorView cursor; private FrameLayout frame; private final ArrayDeque<String> news = new ArrayDeque<>(); private View popup;
     private float lx, ly, rx, ry, hatX, hatY, cx, cy; private boolean held, ticking; private long last, downAt;
 
     @Override protected void onCreate(Bundle b) {
@@ -38,7 +38,7 @@ public class GameActivity extends Activity implements Choreographer.FrameCallbac
         web.addJavascriptInterface(new Bridge(), "TRBridge");
         web.setWebViewClient(new Client());
         web.setWebChromeClient(new WebChromeClient() { @Override public boolean onConsoleMessage(ConsoleMessage m) { store.log("js " + m.messageLevel() + " " + m.message() + " @" + m.sourceId() + ":" + m.lineNumber()); return true; } });
-        cursor = new CursorView(this); FrameLayout f = new FrameLayout(this); f.addView(web); f.addView(cursor); setContentView(f);
+        cursor = new CursorView(this); frame = new FrameLayout(this); frame.addView(web); frame.addView(cursor); setContentView(frame);
         web.addOnLayoutChangeListener((v, l, t, r, bt, ol, ot, or, ob) -> { if (r - l != or - ol || bt - t != ob - ot) { boolean first = or == ol; store.log("size " + (r - l) + "x" + (bt - t) + " viewport " + viewportWidth()); cx = (r - l) / 2f; cy = (bt - t) / 2f; if (first) web.loadUrl(ORIGIN + "/game/defaultBrowser.html"); else web.evaluateJavascript("window.__setViewport&&__setViewport(" + viewportWidth() + ")", null); } });
         immersive();
     }
@@ -53,10 +53,25 @@ public class GameActivity extends Activity implements Choreographer.FrameCallbac
     /** Only while the game is on screen. */
     private void countTime() {
         SteamAccount account = new SteamAccount(this); if (time != null || !account.saved()) return;
-        time = new PlayTime(() -> { Steam.Account a = account.load(); if (a == null) throw new Steam.SignInExpired("not signed in"); Steam s = Steam.connect(); try { s.logOn(a, MainActivity.device(), true); return s; } catch (IOException | RuntimeException e) { s.close(); throw e; } }, MainActivity.hoursOn(this), MainActivity.visibleOn(this), earned, id -> runOnUiThread(() -> js("__achieved('" + id + "')")), store::log);
+        time = new PlayTime(() -> { Steam.Account a = account.load(); if (a == null) throw new Steam.SignInExpired("not signed in"); Steam s = Steam.connect(); try { s.logOn(a, MainActivity.device(), true); return s; } catch (IOException | RuntimeException e) { s.close(); throw e; } }, MainActivity.hoursOn(this), MainActivity.visibleOn(this), session, new PlayTime.Report() {
+            @Override public void log(String s) { store.log(s); }
+            @Override public void achieved(Achievements.Result r) { MainActivity.remember(GameActivity.this, r.now); runOnUiThread(() -> { for (String id : r.have) js("__achieved('" + id + "')"); for (Achievements.Item i : r.fresh) news.add(i.title); announce(); }); }
+            @Override public void ended() { if (session.seconds() > 0) getSharedPreferences("settings", MODE_PRIVATE).edit().putLong("last_play", session.seconds()).apply(); }
+        });
     }
-    @Override protected void onStop() { super.onStop(); if (time != null) { time.stop(); time = null; } if (web != null) { web.onPause(); web.pauseTimers(); } }
-    @Override protected void onStart() { super.onStart(); if (web != null) { countTime(); web.resumeTimers(); web.onResume(); } }
+    /** Shows achievements Steam has confirmed, one at a time, in the corner the game leaves free. */
+    private void announce() {
+        if (popup != null || web == null || news.isEmpty()) return;
+        float d = getResources().getDisplayMetrics().density; LinearLayout l = new LinearLayout(this); l.setGravity(Gravity.CENTER_VERTICAL); int p = (int) (12 * d); l.setPadding(p, p, (int) (20 * d), p);
+        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable(); g.setColor(Color.BLACK); g.setCornerRadius(12 * d); l.setBackground(g); l.setElevation(6 * d);
+        ImageView i = new ImageView(this); i.setImageResource(R.mipmap.ic_launcher); l.addView(i, new LinearLayout.LayoutParams((int) (44 * d), (int) (44 * d)));
+        LinearLayout c = new LinearLayout(this); c.setOrientation(LinearLayout.VERTICAL); c.setPadding(p, 0, 0, 0); l.addView(c); TextView t = new TextView(this); t.setText(news.poll()); t.setTextSize(16); t.setTypeface(Typeface.DEFAULT_BOLD); t.setTextColor(Screen.TEXT); c.addView(t);
+        TextView u = new TextView(this); u.setText("Unlocked on Steam"); u.setTextSize(14); u.setTextColor(Screen.GREEN); c.addView(u);
+        FrameLayout.LayoutParams at = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END); at.setMargins(p, p, (int) (20 * d), (int) (20 * d)); popup = l; frame.addView(l, 1, at); l.setAlpha(0); l.animate().alpha(1).setDuration(200); l.announceForAccessibility(t.getText() + ", unlocked on Steam");
+        l.postDelayed(() -> { frame.removeView(l); popup = null; announce(); }, 5000);
+    }
+    @Override protected void onStop() { super.onStop(); onScreen = false; if (time != null) { time.stop(); time = null; } if (web != null) { web.onPause(); web.pauseTimers(); } }
+    @Override protected void onStart() { super.onStart(); onScreen = true; if (web != null) { countTime(); web.resumeTimers(); web.onResume(); } }
     @Override protected void onDestroy() { if (current == this) current = null; if (web != null) { ((ViewGroup) web.getParent()).removeView(web); web.resumeTimers(); web.destroy(); web = null; } super.onDestroy(); }
     @Override public void onBackPressed() { js("__back()"); }
     private void js(String s) { if (web != null) web.evaluateJavascript(s, null); }
@@ -107,10 +122,10 @@ public class GameActivity extends Activity implements Choreographer.FrameCallbac
         @JavascriptInterface public boolean rename(String a, String b) { File f = store.resolve(a), t = store.resolve(b); return f != null && t != null && f.renameTo(t); }
         @JavascriptInterface public void openUrl(String u) { runOnUiThread(() -> external(u)); }
         /** The page hears back through __achieved once Steam has it. */
-        @JavascriptInterface public void achieve(String id) { if (id != null && id.matches("[A-Za-z0-9_]{1,64}")) earned.add(id); }
+        @JavascriptInterface public void achieve(String id) { if (id != null && id.matches("[A-Za-z0-9_]{1,64}")) session.add(id); }
         @JavascriptInterface public void quit() {
             boolean upload = MainActivity.cloudOn(GameActivity.this) && new SteamAccount(GameActivity.this).saved() && MainActivity.cloud(store).pending();
-            runOnUiThread(() -> { if (upload) startActivity(new Intent(GameActivity.this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); finishAndRemoveTask(); });
+            runOnUiThread(() -> { leaving = true; if (upload) startActivity(new Intent(GameActivity.this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); finishAndRemoveTask(); });
         }
     }
 

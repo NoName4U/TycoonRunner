@@ -1,6 +1,5 @@
 package app.tycoonrunner;
 
-import android.app.Activity;
 import android.graphics.*;
 import android.os.*;
 import android.text.InputType;
@@ -13,10 +12,10 @@ import java.util.concurrent.*;
 import okhttp3.*;
 
 /** Browse the game's Steam Workshop. Adding a mod subscribes the Steam account to it, so it reaches the PC too. */
-public class WorkshopActivity extends Activity {
+public class WorkshopActivity extends Screen {
     interface Task { void run() throws Exception; }
     private final ExecutorService work = Executors.newSingleThreadExecutor(), images = Executors.newFixedThreadPool(3); private final Handler ui = new Handler(Looper.getMainLooper());
-    private final OkHttpClient web = new OkHttpClient(); private final Set<Long> mine = ConcurrentHashMap.newKeySet(); private final Map<Long, Button> buttons = new HashMap<>();
+    private final OkHttpClient web = new OkHttpClient(); private final Set<Long> mine = ConcurrentHashMap.newKeySet(); private final Map<Long, Button> buttons = new HashMap<>(); private final Map<Integer, Button> tabs = new HashMap<>();
     private Store store; private Mods mods; private Steam steam; private Workshop shop; // steam, shop and mods are only used on the work thread
     private LinearLayout list; private EditText search; private TextView status; private Button more; private int sort = Workshop.POPULAR, page, shown; private String query = "";
 
@@ -25,18 +24,15 @@ public class WorkshopActivity extends Activity {
         LinearLayout all = column(); all.setFitsSystemWindows(true); LinearLayout top = column(); top.setPadding(dp(16), dp(8), dp(16), 0); all.addView(top);
         search = new EditText(this); search.setHint("Search Workshop mods"); search.setSingleLine(true); search.setInputType(InputType.TYPE_CLASS_TEXT); search.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         search.setOnEditorActionListener((v, a, e) -> { if (e != null && e.getAction() != KeyEvent.ACTION_DOWN) return true; ((InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(v.getWindowToken(), 0); show(sort, search.getText().toString().trim()); return true; }); top.addView(search);
-        LinearLayout tabs = new LinearLayout(this); top.addView(tabs); tab(tabs, "Popular", Workshop.POPULAR); tab(tabs, "Trending", Workshop.TRENDING); tab(tabs, "New", Workshop.NEWEST); tab(tabs, "My mods", 0);
-        status = text("Connecting to Steam…", 14); top.addView(status);
+        LinearLayout t = new LinearLayout(this); top.addView(t); tab(t, "Popular", Workshop.POPULAR); tab(t, "Trending", Workshop.TRENDING); tab(t, "New", Workshop.NEWEST); tab(t, "My mods", 0);
+        status = text("Connecting to Steam…", 14, SOFT); status.setPadding(0, dp(10), 0, dp(4)); top.addView(status);
         ScrollView s = new ScrollView(this); list = column(); list.setPadding(dp(16), 0, dp(16), dp(16)); s.addView(list); all.addView(s, new LinearLayout.LayoutParams(-1, 0, 1)); setContentView(all);
         show(sort, "");
     }
     @Override protected void onDestroy() { super.onDestroy(); images.shutdownNow(); work.shutdownNow(); new Thread(() -> { try { work.awaitTermination(40, TimeUnit.SECONDS); } catch (InterruptedException e) { /* closing anyway */ } if (steam != null) steam.close(); }).start(); }
 
-    private int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density); }
-    private LinearLayout column() { LinearLayout l = new LinearLayout(this); l.setOrientation(LinearLayout.VERTICAL); return l; }
-    private TextView text(String t, int sp) { TextView v = new TextView(this); v.setText(t); v.setTextSize(sp); v.setTextColor(0xFFE8EDF2); return v; }
-    private Button button(String t, Runnable r) { Button b = new Button(this); b.setText(t); b.setAllCaps(false); b.setOnClickListener(v -> r.run()); return b; }
-    private void tab(LinearLayout to, String t, int which) { to.addView(button(t, () -> { search.setText(""); show(which, ""); }), new LinearLayout.LayoutParams(0, -2, 1)); }
+    private TextView text(String t, int sp) { return text(t, sp, TEXT); }
+    private void tab(LinearLayout to, String t, int which) { LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1); if (to.getChildCount() > 0) p.leftMargin = dp(8); Button b = button(t, () -> { search.setText(""); show(which, ""); }); tabs.put(which, b); to.addView(b, p); }
     private void say(String t) { ui.post(() -> status.setText(t)); }
 
     private void work(Task t) {
@@ -50,7 +46,7 @@ public class WorkshopActivity extends Activity {
         mine.clear(); for (Workshop.Item i : shop.subscribed()) mine.add(i.id); return shop;
     }
     /** {@code which} is a Workshop sort order, or 0 for the account's own subscriptions. */
-    private void show(int which, String text) { if (which == 0 && !text.isEmpty()) which = Workshop.POPULAR; sort = which; query = text; page = 0; shown++; list.removeAllViews(); buttons.clear(); more = null; more(); }
+    private void show(int which, String text) { if (which == 0 && !text.isEmpty()) which = Workshop.POPULAR; sort = which; query = text; int on = which; tabs.forEach((k, v) -> { v.setTextColor(k == on ? ORANGE : TEXT); v.setSelected(k == on); }); page = 0; shown++; list.removeAllViews(); buttons.clear(); more = null; more(); }
     private void more() {
         int which = sort, next = ++page, now = shown; String q = query; if (more != null) { list.removeView(more); more = null; } status.setText("Loading…");
         work(() -> {
@@ -59,8 +55,8 @@ public class WorkshopActivity extends Activity {
         });
     }
     private void row(Workshop.Item i) {
-        LinearLayout r = new LinearLayout(this); r.setGravity(Gravity.CENTER_VERTICAL); r.setPadding(0, dp(8), 0, dp(8)); ImageView v = new ImageView(this); v.setScaleType(ImageView.ScaleType.CENTER_CROP); v.setBackgroundColor(0xFF2A3440); r.addView(v, new LinearLayout.LayoutParams(dp(72), dp(72)));
-        LinearLayout c = column(); c.setPadding(dp(12), 0, dp(12), 0); TextView t = text(i.title, 16); t.setTypeface(Typeface.DEFAULT_BOLD); c.addView(t); TextView a = text(i.about, 13); a.setMaxLines(2); a.setEllipsize(android.text.TextUtils.TruncateAt.END); a.setTextColor(0xFFB4C0CC); c.addView(a);
+        LinearLayout r = new LinearLayout(this); r.setGravity(Gravity.CENTER_VERTICAL); r.setPadding(0, dp(8), 0, dp(8)); ImageView v = new ImageView(this); v.setScaleType(ImageView.ScaleType.CENTER_CROP); v.setBackgroundColor(SURFACE); r.addView(v, new LinearLayout.LayoutParams(dp(72), dp(72)));
+        LinearLayout c = column(); c.setPadding(dp(12), 0, dp(12), 0); TextView t = text(i.title, 16); t.setTypeface(Typeface.DEFAULT_BOLD); c.addView(t); TextView a = text(i.about, 13); a.setMaxLines(2); a.setEllipsize(android.text.TextUtils.TruncateAt.END); a.setTextColor(SOFT); c.addView(a);
         c.addView(text((i.size < 1 << 20 ? Math.max(1, i.size >> 10) + " KB" : (i.size >> 20) + " MB") + (i.subscribers > 0 ? ", " + String.format(Locale.getDefault(), "%,d", i.subscribers) + " subscribers" : "") + (i.needs.isEmpty() ? "" : ", needs other mods (added for you)"), 12)); r.addView(c, new LinearLayout.LayoutParams(0, -2, 1));
         Button b = button("", () -> toggle(i)); buttons.put(i.id, b); r.addView(b); list.addView(r); label(i); if (i.preview != null) picture(i.preview, v);
     }

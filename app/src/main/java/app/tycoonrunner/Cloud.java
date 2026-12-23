@@ -17,6 +17,8 @@ final class Cloud {
     interface Ask { Choice choose(byte[] cloud, byte[] device) throws IOException; }
     private static final String MAIN = "general", NAMES = "general|slot_[A-Za-z0-9]+";
     private final File saves, dir, base;
+    /** True if the player put off choosing between two sets of saves. */
+    boolean later;
     Cloud(File saves, File dir) { this.saves = saves; this.dir = dir; base = new File(dir, "synced"); }
 
     /** Whether this device has saves Steam hasn't got yet. */
@@ -32,7 +34,7 @@ final class Cloud {
         boolean mine = slots(up), theirs = slots(down), useCloud = theirs || !down.isEmpty() && !mine;
         if (mine && theirs) {
             if (playing) return "Steam Cloud has newer saves too. You'll be asked which to keep next time you play.";
-            switch (ask.choose(cloud.containsKey(MAIN) ? fetch(r, MAIN, cloud) : null, here.get(MAIN))) { case LATER: return "Saves not synced yet."; case DEVICE: useCloud = false; break; default: break; }
+            switch (ask.choose(cloud.containsKey(MAIN) ? fetch(r, MAIN, cloud) : null, here.get(MAIN))) { case LATER: later = true; return "Saves not synced yet."; case DEVICE: useCloud = false; break; default: break; }
         }
         if (useCloud) {
             if (playing) return "Steam Cloud has newer saves. They'll download next time you play.";

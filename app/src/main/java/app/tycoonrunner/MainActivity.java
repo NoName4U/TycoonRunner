@@ -11,62 +11,152 @@ import android.widget.*;
 import java.io.*;
 import java.util.concurrent.*;
 
-/** Start screen: import the game, mods and saves, then choose which screen to play on. */
-public class MainActivity extends Activity implements DisplayManager.DisplayListener {
+/** Start screen, settings and achievements. While the game is on one screen, this shows its Steam status on the other. */
+public class MainActivity extends Screen implements DisplayManager.DisplayListener {
     static final int ZIP = 1, FOLDER = 2, MOD = 3, SAVES_IN = 4, SAVES_OUT = 5, LOG = 6;
+    private static final int HOME = 0, SETTINGS = 1, ACHIEVEMENTS = 2, CONTROLS = 3, ABOUT = 4;
     interface Job { String run() throws Exception; }
-    private Store store; private LinearLayout list; private TextView status; private boolean busy; private Updater.Release update; private SteamAccount account; private Thread worker; private SharedPreferences settings;
+    private Store store; private LinearLayout list; private ScrollView scroll; private TextView status; private boolean busy; private Updater.Release update; private SteamAccount account; private Thread worker; private SharedPreferences settings;
+    private int page = HOME, drawn = -1; private Achievements.State achieved; private final Handler ui = new Handler(Looper.getMainLooper());
+    private final View[] dots = new View[5]; private final TextView[] says = new TextView[5]; private boolean gameWasOn, pending; // the Steam panel
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b); store = new Store(this); account = new SteamAccount(this); settings = getSharedPreferences("settings", MODE_PRIVATE);
-        ScrollView s = new ScrollView(this); s.setFitsSystemWindows(true);
-        list = new LinearLayout(this); list.setOrientation(LinearLayout.VERTICAL); int d = dp(20); list.setPadding(d, d, d, d); s.addView(list); setContentView(s); draw();
+        scroll = new ScrollView(this); scroll.setFitsSystemWindows(true); scroll.setClipToPadding(false);
+        list = column(); list.setPadding(dp(28), dp(20), dp(28), dp(20)); scroll.addView(list); setContentView(scroll); draw();
         new Thread(() -> { try { Updater.Release r = Updater.check(this); if (r != null) runOnUiThread(() -> { update = r; if (!isDestroyed()) draw(); }); } catch (Exception e) { store.log("update check: " + e); } }).start(); // offline is fine, just skip it
         getSystemService(DisplayManager.class).registerDisplayListener(this, null);
     }
     @Override protected void onDestroy() { getSystemService(DisplayManager.class).unregisterDisplayListener(this); super.onDestroy(); }
-    /** Leaving the game brings this screen up when there are saves to upload. */
-    @Override protected void onResume() {
-        super.onResume(); if (busy || !store.ready() || !account.saved() || !cloudOn(this) || !online()) return;
-        new Thread(() -> { if (cloud(store).pending()) runOnUiThread(() -> { if (busy || isDestroyed()) return; run(false, () -> sync(GameActivity.current != null, false)); showProgress("Skip"); }); }).start();
-    }
+    @Override protected void onStart() { super.onStart(); tick.run(); }
+    @Override protected void onStop() { super.onStop(); ui.removeCallbacks(tick); }
+    @Override protected void onResume() { super.onResume(); upload(); }
+    @Override public void onConfigurationChanged(android.content.res.Configuration c) { super.onConfigurationChanged(c); draw(); }
+    @Override public void onBackPressed() { if (busy || page == HOME) super.onBackPressed(); else go(page == CONTROLS || page == ABOUT ? SETTINGS : HOME); }
     @Override public void onDisplayAdded(int i) { draw(); }
     @Override public void onDisplayRemoved(int i) { draw(); }
     @Override public void onDisplayChanged(int i) { }
-    private int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density); }
 
+    /** Leaving the game brings this screen up when there are saves to upload. Waits while the game is still being played on the other screen. */
+    private void upload() {
+        if (busy || !store.ready() || !account.saved() || !cloudOn(this) || !online() || playing() && !GameActivity.current.leaving) return;
+        new Thread(() -> { if (cloud(store).pending()) runOnUiThread(() -> { if (busy || isDestroyed()) return; run(false, () -> sync(GameActivity.current != null, false)); showProgress("Skip"); }); }).start();
+    }
+    private static boolean playing() { GameActivity g = GameActivity.current; return g != null && g.onScreen; }
+    /** Keeps the Steam panel current, and notices when the game on the other screen starts or ends. */
+    private final Runnable tick = new Runnable() { @Override public void run() {
+        ui.removeCallbacks(this); ui.postDelayed(this, 2000); if (busy) return;
+        if (playing() != gameWasOn) { draw(); if (!gameWasOn) upload(); } else if (page == HOME) refresh();
+        if (page == HOME && account.saved()) new Thread(() -> { boolean p = cloud(store).pending(); runOnUiThread(() -> pending = p); }).start();
+    } };
+
+    /** Nothing else can start while a job is running. */
+    @Override LinearLayout tile(String t, String note, boolean main, Runnable r) { return super.tile(t, note, main, () -> { if (!busy) r.run(); }); }
+    private void go(int to) { page = to; draw(); tell(""); scroll.scrollTo(0, 0); }
+    private void tell(String t) { status.setText(t); status.setVisibility(t.isEmpty() ? View.GONE : View.VISIBLE); }
+    private boolean roomy() { return getResources().getConfiguration().screenWidthDp >= 660; }
+    /** Two columns when there's room, otherwise one after the other. */
+    private LinearLayout[] columns(float left, float right) {
+        LinearLayout a = column(), b = column(); if (!roomy()) { list.addView(a, wide()); list.addView(b, gap(16)); return new LinearLayout[]{a, b}; }
+        LinearLayout l = new LinearLayout(this); LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, right); p.leftMargin = dp(28); l.addView(a, new LinearLayout.LayoutParams(0, -2, left)); l.addView(b, p); list.addView(l, wide()); return new LinearLayout[]{a, b};
+    }
     private void draw() {
         if (busy) return;
-        list.removeAllViews(); boolean ready = store.ready();
-        text("Tycoon Runner", 26);
-        status = text(ready ? "Game installed." : "Download Game Dev Tycoon with the Steam account that owns it, or import a copy of your PC game folder.", 15);
-        if (update != null) button("Update to " + update.version, this::update);
-        if (ready) {
-            Display[] ds = getSystemService(DisplayManager.class).getDisplays();
-            if (ds.length < 2) button("Play", () -> play(Display.DEFAULT_DISPLAY));
-            else for (Display x : ds) { Display.Mode m = x.getMode(); int w = Math.max(m.getPhysicalWidth(), m.getPhysicalHeight()), h = Math.min(m.getPhysicalWidth(), m.getPhysicalHeight());
-                button("Play on " + (x.getDisplayId() == Display.DEFAULT_DISPLAY ? "main screen" : "second screen") + " (" + w + "×" + h + ")", () -> play(x.getDisplayId())); }
-            button("Steam Workshop mods", this::workshop);
-            button("Add a mod (zip)", () -> open(MOD));
-            button("Import saves (PC .localstorage file or backup)", () -> open(SAVES_IN));
-            button("Back up saves", () -> { Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/zip").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE, "tycoon-saves.zip"); pick(i, SAVES_OUT); });
-        }
-        button(ready ? "Update game from Steam" : "Download from Steam", this::steam);
-        if (account.saved()) button("Steam Cloud saves: " + (cloudOn(this) ? "on" : "off"), () -> { settings.edit().putBoolean("cloud", !cloudOn(this)).apply(); draw(); status.setText(cloudOn(this) ? "Saves will sync when you press Play and when you exit the game." : "Saves will stay on this device."); });
-        if (ready) button("Steam achievements", () -> achievements(false));
-        if (account.saved()) button("Count play time on Steam: " + (hoursOn(this) ? "on" : "off"), () -> { settings.edit().putBoolean("hours", !hoursOn(this)).apply(); draw(); status.setText(hoursOn(this) ? "Steam will count your time while you play here." : "Steam won't be told when you play here."); });
-        if (account.saved() && hoursOn(this)) button("Show me as in-game to friends: " + (visibleOn(this) ? "on" : "off"), () -> { settings.edit().putBoolean("visible", !visibleOn(this)).apply(); draw(); status.setText(visibleOn(this) ? "Friends will see you online and in the game while you play here. Messages they send won't appear in this app. If you use Invisible on your PC, leave this off." : "This app won't show you as online. Your hours still count."); });
-        if (account.saved()) button("Sign out of Steam", () -> { account.forget(); draw(); status.setText("Signed out. To also remove this device from your account, open Steam Guard in the Steam app and check Authorized Devices."); });
-        button(ready ? "Re-import game (zip)" : "Import game (zip)", () -> open(ZIP));
-        button(ready ? "Re-import game (folder)" : "Import game (folder)", () -> pick(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), FOLDER));
-        button("Save diagnostic log", () -> pick(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("text/plain").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE, "tycoon-log.txt"), LOG));
-        if (update == null) button("Check for updates (you have " + Updater.current(this) + ")", () -> run(false, () -> { update = Updater.check(this); return update == null ? "You have the latest version." : "Version " + update.version + " is available."; }));
-        text("Controls: left stick moves the pointer, D-pad jumps between buttons, A clicks (hold to drag), B goes back, Start opens the menu, right stick scrolls, L1/R1 change room.", 13);
+        View f = list.findFocus(); Object at = f == null ? null : f.getTag(); int y = drawn == page ? scroll.getScrollY() : 0; CharSequence said = status != null && drawn == page ? status.getText() : "";
+        list.removeAllViews(); java.util.Arrays.fill(says, null); gameWasOn = playing(); if (page == ACHIEVEMENTS && achieved == null) page = HOME;
+        switch (page) { case SETTINGS: header("Settings"); settings(); break; case ACHIEVEMENTS: header(achieved.unlocked() + " of " + achieved.items.size() + " achievements"); achievements(); break; case CONTROLS: header("Controls"); controls(); break; case ABOUT: header("About and credits"); about(); break; default: home(); }
+        drawn = page; tell(said.toString()); scroll.post(() -> scroll.scrollTo(0, y)); View v = at == null ? null : list.findViewWithTag(at); if (v == null) v = list.findViewWithTag("first"); if (v != null) v.requestFocus();
     }
-    private TextView text(String t, int sp) { TextView v = new TextView(this); v.setText(t); v.setTextSize(sp); v.setTextColor(0xFFE8EDF2); v.setPadding(0, dp(4), 0, dp(8)); list.addView(v); return v; }
-    private void button(String t, Runnable r) { Button b = new Button(this); b.setText(t); b.setAllCaps(false); b.setOnClickListener(v -> { if (!busy) r.run(); }); list.addView(b); }
+    private void header(String t) {
+        LinearLayout l = line(); Button b = button("Back", () -> { if (!busy) onBackPressed(); }); b.setTag("first"); l.addView(b); TextView v = bold(t, 22, TEXT); v.setPadding(dp(16), 0, 0, 0); l.addView(v); list.addView(l, wide()); message();
+    }
+    private void message() { status = text("", 15, TEXT); status.setPadding(0, dp(12), 0, 0); status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE); list.addView(status, wide()); }
+
+    // ---- start screen ----
+    private void home() {
+        ImageView logo = new ImageView(this); logo.setImageResource(R.drawable.lockup); logo.setAdjustViewBounds(true); logo.setScaleType(ImageView.ScaleType.FIT_START); logo.setContentDescription("Tycoon Runner"); list.addView(logo, new LinearLayout.LayoutParams(dp(252), dp(58)));
+        message(); View s = new View(this); list.addView(s, new LinearLayout.LayoutParams(1, dp(16)));
+        boolean ready = store.ready(), on = playing();
+        if (on) { panel(list, "Playing" + screenName(GameActivity.current.getWindowManager().getDefaultDisplay(), " on the ")); LinearLayout l = roomy() ? new LinearLayout(this) : column(); list.addView(l, gap(14));
+            for (LinearLayout t : new LinearLayout[]{tile("Achievements", total(), false, () -> achievements(false)), tile("Settings", "", false, () -> go(SETTINGS))}) { LinearLayout.LayoutParams p = roomy() ? new LinearLayout.LayoutParams(0, -2, 1) : wide(); if (l.getChildCount() > 0) { if (roomy()) p.leftMargin = dp(12); else p.topMargin = dp(10); } l.addView(t, p); } return; }
+        LinearLayout[] c = columns(1.3f, 1); LinearLayout a = c[0];
+        if (update != null) add(a, tile("Update to " + update.version, "", false, this::update));
+        if (ready) {
+            java.util.List<Display> ds = displays(); String verb = GameActivity.current != null ? "Back to the game" : "Play";
+            for (Display d : ds) { boolean first = a.findViewWithTag("first") == null; LinearLayout t = tile(first ? verb : verb + screenName(d, " on the "), first && ds.size() > 1 ? capital(screenName(d, "")) : "", first, () -> play(d.getDisplayId())); if (first) t.setTag("first"); add(a, t); }
+            int n = store.mods().count(); add(a, tile("Workshop mods", n == 0 ? "" : n + " installed", false, this::workshop)); add(a, tile("Achievements", total(), false, () -> achievements(false)));
+        } else { add(a, text("Download Game Dev Tycoon with the Steam account that owns it, or import a copy of your PC game folder.", 15, TEXT)); LinearLayout t = tile("Download from Steam", "", true, this::steam); t.setTag("first"); add(a, t); add(a, tile("Import a zip", "", false, () -> open(ZIP))); add(a, tile("Import a folder", "", false, this::folder)); }
+        add(a, tile("Settings", "", false, () -> go(SETTINGS))); panel(c[1], "Steam");
+    }
+    private void add(LinearLayout to, View v) { to.addView(v, gap(to.getChildCount() == 0 ? 0 : 10)); }
+    private String total() { int all = settings.getInt("ach_all", 0); return all == 0 ? "" : settings.getInt("ach_have", 0) + " of " + all; }
+    private static String capital(String s) { return s.isEmpty() ? s : Character.toUpperCase(s.charAt(0)) + s.substring(1); }
+    private java.util.List<Display> displays() {
+        java.util.List<Display> l = new java.util.ArrayList<>(java.util.Arrays.asList(getSystemService(DisplayManager.class).getDisplays())); if (duo(l) && size(l.get(0)) == 960) java.util.Collections.reverse(l); return l;
+    }
+    private static int size(Display d) { return Math.min(d.getMode().getPhysicalWidth(), d.getMode().getPhysicalHeight()); }
+    /** The Retroid Pocket Duo: 1920x1080 above 1280x960. */
+    private static boolean duo(java.util.List<Display> l) { return l.size() == 2 && Math.min(size(l.get(0)), size(l.get(1))) == 960 && Math.max(size(l.get(0)), size(l.get(1))) == 1080; }
+    /** Such as " on the top screen". Empty if there is only one. */
+    private String screenName(Display d, String before) { java.util.List<Display> l = displays(); return l.size() < 2 ? "" : before + (duo(l) ? size(d) == 1080 ? "top" : "bottom" : d.getDisplayId() == Display.DEFAULT_DISPLAY ? "main" : l.size() == 2 ? "second" : size(d) + "p") + " screen"; }
+
+    // ---- Steam panel ----
+    private void panel(LinearLayout to, String title) {
+        LinearLayout c = card(); TextView h = bold(title, 16, TEXT); h.setPadding(0, 0, 0, dp(10)); c.addView(h); to.addView(c, wide()); String[] names = {"Account", "Play time", "In-game", "Saves", "Achievements"};
+        for (int i = 0; i < names.length; i++) { if (i > 0 && !account.saved()) break; if (i == 0 && playing() && account.saved()) continue; c.addView(rule()); LinearLayout l = line(); l.setPadding(0, dp(9), 0, dp(9)); dots[i] = new View(this); l.addView(dots[i], new LinearLayout.LayoutParams(dp(9), dp(9)));
+            TextView n = bold(names[i], 14, TEXT); n.setPadding(dp(11), 0, dp(8), 0); l.addView(n, new LinearLayout.LayoutParams(dp(124), -2)); says[i] = text("", 14, 0xFFD8CDBF); l.addView(says[i], new LinearLayout.LayoutParams(0, -2, 1)); c.addView(l, wide()); }
+        refresh();
+    }
+    private void line(int i, int color, String t) { if (says[i] == null || t.contentEquals(says[i].getText())) return; dot(dots[i], color); says[i].setText(t); }
+    private void refresh() {
+        boolean on = playing(), hours = hoursOn(this); GameActivity g = GameActivity.current; PlayTime t = on ? g.time : null; int state = t == null ? PlayTime.CONNECTING : t.state;
+        line(0, account.saved() ? GREEN : 0, account.saved() ? "Signed in" : "Not signed in"); long last = settings.getLong("last_play", 0), at = settings.getLong("synced_at", 0);
+        if (!hours) line(1, 0, "Off"); else if (!on) line(1, GREEN, last > 0 ? capital(time(last)) + " sent last time" : "Counts when you play");
+        else if (state == PlayTime.COUNTING) line(1, GREEN, "Counting now, " + time(t.seconds()) + " so far"); else if (state == PlayTime.ELSEWHERE) line(1, ORANGE, "Paused, playing on another device"); else line(1, ORANGE, state == PlayTime.STOPPED ? "Couldn't sign in to Steam" : "Connecting to Steam…");
+        if (!hours || !visibleOn(this)) line(2, 0, "Off"); else if (!on) line(2, GREEN, "Shown when you play"); else if (state == PlayTime.COUNTING && t.shown.endsWith("game " + Steam.GAME) && !t.shown.startsWith("Offline")) line(2, GREEN, "Friends can see you're playing"); else line(2, ORANGE, "Not confirmed by Steam yet");
+        if (!cloudOn(this)) line(3, 0, "Sync is off"); else if (on) line(3, ORANGE, "Will sync when you exit"); else if (pending) line(3, ORANGE, "Changes not uploaded yet"); else line(3, at == 0 ? 0 : GREEN, at == 0 ? "Not synced yet" : "Synced " + ago(System.currentTimeMillis() - at));
+        int wait = g == null ? 0 : g.session.waiting(), got = g == null ? 0 : g.session.unlocked(); line(4, wait > 0 ? ORANGE : GREEN, wait > 0 ? wait + " waiting to send" : on && got > 0 ? got + " unlocked this session" : "Sent as you earn them");
+    }
+    static String time(long s) { long m = s / 60; return m < 1 ? "under a minute" : m < 60 ? m + " min" : m / 60 + " h " + m % 60 + " min"; }
+    static String ago(long ms) { long m = ms / 60000; return m < 1 ? "just now" : m < 60 ? m + " min ago" : m < 1440 ? m / 60 + " h ago" : m < 2880 ? "yesterday" : m / 1440 + " days ago"; }
+
+    // ---- settings ----
+    private void settings() {
+        LinearLayout[] c = columns(1, 1); LinearLayout a = c[0], b = c[1]; boolean ready = store.ready();
+        group(a, "Steam");
+        if (account.saved()) {
+            item(a, "Sync saves with Steam Cloud", "", cloudOn(this), () -> flip("cloud", cloudOn(this), "Saves will sync when you press Play and when you exit the game.", "Saves will stay on this device."));
+            item(a, "Count play time", "", hoursOn(this), () -> flip("hours", hoursOn(this), "Steam will count your time while you play here.", "Steam won't be told when you play here."));
+            if (hoursOn(this)) item(a, "Show me as in-game", "Friends will see you come online", visibleOn(this), () -> flip("visible", visibleOn(this), "Friends will see you online and in the game while you play here. Messages they send won't appear in this app. If you use Invisible on your PC, leave this off.", "This app won't show you as online. Your hours still count."));
+            if (ready) item(a, "Test achievement unlocking", "Doesn't earn or change anything", null, () -> achievements(true));
+            item(a, "Sign out", "", null, () -> { account.forget(); settings.edit().remove("ach_have").remove("ach_all").remove("synced_at").remove("last_play").apply(); achieved = null; draw(); tell("Signed out. To also remove this device from your account, open Steam Guard in the Steam app and check Authorized Devices."); });
+        } else item(a, "Sign in", "For saves, mods, play time and achievements", null, () -> run(false, () -> { say("Connecting to Steam…"); try (Steam s = Steam.connect()) { signIn(s, "Cancel"); } return "Signed in to Steam."; }));
+        if (ready) { group(a, "Saves"); item(a, "Back up saves", "", null, () -> pick(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/zip").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE, "tycoon-saves.zip"), SAVES_OUT)); item(a, "Import saves", "A backup, or your PC's .localstorage file", null, () -> open(SAVES_IN)); }
+        group(b, "Game"); item(b, ready ? "Update game from Steam" : "Download from Steam", "", null, this::steam); item(b, "Import game from a zip", "", null, () -> open(ZIP)); item(b, "Import game from a folder", "", null, this::folder); if (ready) item(b, "Add a mod from a zip", "", null, () -> open(MOD));
+        group(b, "App"); if (update != null) item(b, "Update to " + update.version, "", null, this::update); else { LinearLayout l = row("Check for updates", "", null, "You have " + Updater.current(this), () -> { if (!busy) run(false, () -> { update = Updater.check(this); return update == null ? "You have the latest version." : "Version " + update.version + " is available."; }); }); b.addView(l, wide()); b.addView(rule()); }
+        item(b, "Controls", "", null, () -> go(CONTROLS)); item(b, "Save diagnostic log", "", null, () -> pick(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("text/plain").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE, "tycoon-log.txt"), LOG)); item(b, "About and credits", "", null, () -> go(ABOUT));
+    }
+    private void group(LinearLayout to, String t) { TextView v = bold(t, 14, ORANGE); v.setPadding(dp(10), dp(16), 0, dp(4)); to.addView(v); }
+    private void item(LinearLayout to, String t, String note, Boolean on, Runnable r) { to.addView(row(t, note, on, "", () -> { if (!busy) r.run(); }), wide()); to.addView(rule()); }
+    private void flip(String key, boolean was, String on, String off) { settings.edit().putBoolean(key, !was).apply(); draw(); tell((was ? off : on) + (playing() && !key.equals("cloud") ? " This starts the next time you open the game." : "")); }
+
+    private void achievements() {
+        ProgressBar p = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal); p.setMax(achieved.items.size()); p.setProgress(achieved.unlocked()); p.setProgressTintList(android.content.res.ColorStateList.valueOf(GREEN)); p.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(0xFFBFB2A3)); p.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO); list.addView(p, gap(8));
+        LinearLayout[] c = columns(1, 1);
+        for (int k = 0; k < 2; k++) { boolean done = k == 1; group(c[k], done ? "Unlocked" : "Still to get"); int n = 0;
+            for (Achievements.Item i : achieved.items.values()) if (i.unlocked == done) { n++; entry(c[k], i.hidden && !done ? "Hidden achievement" : i.title, i.hidden && !done ? "Steam keeps this one secret" : i.about); } if (n == 0) entry(c[k], done ? "None yet" : "Nothing left. You have them all!", ""); }
+    }
+    /** Can be selected, so the controller can scroll through a long list. */
+    private void entry(LinearLayout to, String t, String about) { LinearLayout l = row(t, about, null, "", () -> { }); l.setClickable(false); to.addView(l, wide()); to.addView(rule()); }
+    private void controls() { group(list, "In the game"); String[] c = {"Left stick", "Moves the pointer", "D-pad", "Jumps between buttons", "A", "Clicks. Hold it to drag", "B", "Goes back", "Start", "Opens the menu", "Right stick", "Scrolls", "L1 and R1", "Change room"}; for (int i = 0; i < c.length; i += 2) entry(list, c[i], c[i + 1]); }
+    private void about() {
+        entry(list, "Tycoon Runner " + Updater.current(this), "Runs your own copy of Game Dev Tycoon from Steam. Free software under the GPL-3.0."); entry(list, "Unofficial", "Not affiliated with or endorsed by Greenheart Games or Valve. Game Dev Tycoon is a trademark of Greenheart Games.");
+        entry(list, "Icon", "The Android robot is reproduced or modified from work created and shared by Google and used according to terms described in the Creative Commons 3.0 Attribution License.");
+        entry(list, "Made with", "JavaSteam and Bouncy Castle (MIT), OkHttp, Kotlin, ZXing and Apache Commons Lang (Apache 2.0), Protocol Buffers and zstd-jni (BSD), XZ for Java (0BSD).");
+    }
+    private void folder() { pick(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), FOLDER); }
     private void open(int code) { pick(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE), code); }
-    private void pick(Intent i, int code) { try { startActivityForResult(i, code); } catch (ActivityNotFoundException e) { status.setText("This device has no file picker."); } }
+    private void pick(Intent i, int code) { try { startActivityForResult(i, code); } catch (ActivityNotFoundException e) { tell("This device has no file picker."); } }
 
     /** Syncs with Steam first when it can. Playing never depends on it. */
     private void play(int display) {
@@ -77,12 +167,12 @@ public class MainActivity extends Activity implements DisplayManager.DisplayList
     private void launch(int display) {
         Intent i = new Intent(this, GameActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         try { startActivity(i, ActivityOptions.makeBasic().setLaunchDisplayId(display).toBundle()); }
-        catch (RuntimeException e) { status.setText("Android refused to open the game on that screen (" + e.getMessage() + "). Try the other one."); }
+        catch (RuntimeException e) { tell("Android refused to open the game on that screen (" + e.getMessage() + "). Try the other one."); }
     }
 
     @Override protected void onActivityResult(int code, int result, Intent data) {
         Uri u = result == RESULT_OK && data != null ? data.getData() : null; if (u == null) return;
-        Store.Progress p = t -> runOnUiThread(() -> status.setText(t));
+        Store.Progress p = t -> runOnUiThread(() -> tell(t));
         switch (code) {
             case ZIP: run(true, () -> { store.importGameZip(u, p); return "Game installed."; }); break;
             case FOLDER: run(true, () -> { store.importGameFolder(u, p); return "Game installed."; }); break;
@@ -114,16 +204,13 @@ public class MainActivity extends Activity implements DisplayManager.DisplayList
     /** {@code test} also sends Steam the same achievements back, which proves unlocking works and changes nothing. */
     private void achievements(boolean test) {
         Achievements.State[] got = {null};
-        run(false, () -> { say("Connecting to Steam…"); try (Steam s = Steam.connect()) { signIn(s, "Cancel"); say("Reading your achievements…"); Achievements a = new Achievements(s); got[0] = test ? a.rehearse() : a.read(); }
-            return test ? "The test passed: Steam accepted your achievements and nothing changed. New ones should unlock while you play." : ""; }, () -> { if (got[0] != null) showAchievements(got[0]); });
+        run(false, () -> { say("Connecting to Steam…"); try (Steam s = Steam.connect()) { signIn(s, "Cancel"); say("Reading your achievements…"); Achievements a = new Achievements(s); got[0] = test ? a.rehearse() : a.read(); remember(this, got[0]); }
+            return test ? "The test passed: Steam accepted your achievements and nothing changed. New ones should unlock while you play." : ""; }, () -> { if (got[0] == null) return; String said = status.getText().toString(); achieved = got[0]; go(ACHIEVEMENTS); tell(said); });
     }
-    private void showAchievements(Achievements.State a) {
-        CharSequence said = status.getText(); list.removeAllViews(); text(a.unlocked() + " of " + a.items.size() + " achievements unlocked", 26); status = text(said.length() > 0 ? said.toString() : "This is what Steam has for your account.", 15);
-        button("Back", this::draw); button("Test unlocking (changes nothing)", () -> achievements(true));
-        for (boolean done : new boolean[]{false, true}) { text(done ? "Unlocked" : "Still to get", 18); int n = 0; for (Achievements.Item i : a.items.values()) if (i.unlocked == done) { n++; text((done ? "✓ " : "") + i.title + "\n" + (i.hidden && !done ? "Hidden achievement" : i.about), 14); } if (n == 0) text("None", 14); }
-    }
+    /** So the start screen can show the total without asking Steam. */
+    static void remember(Context c, Achievements.State a) { c.getSharedPreferences("settings", MODE_PRIVATE).edit().putInt("ach_have", a.unlocked()).putInt("ach_all", a.items.size()).apply(); }
     private void workshop() {
-        if (GameActivity.current != null) { status.setText("Save and exit the game first, then change your mods."); return; }
+        if (GameActivity.current != null) { tell("Save and exit the game first, then change your mods."); return; }
         Runnable open = () -> startActivity(new Intent(this, WorkshopActivity.class)); if (account.saved()) { open.run(); return; }
         boolean[] ok = {false}; run(false, () -> { say("Connecting to Steam…"); try (Steam s = Steam.connect()) { signIn(s, "Cancel"); } ok[0] = true; return "Signed in to Steam."; }, () -> { if (ok[0]) open.run(); });
     }
@@ -132,7 +219,7 @@ public class MainActivity extends Activity implements DisplayManager.DisplayList
         say("Connecting to Steam…"); java.util.List<String> out = new java.util.ArrayList<>();
         try (Steam s = Steam.connect()) {
             signIn(s, mods ? "Play without syncing" : "Skip");
-            if (cloudOn(this)) try { say("Syncing saves…"); String m = cloud(store).sync(new SteamCloud(s, Steam.GAME, device()), playing, this::ask); if (!m.isEmpty()) out.add(m); } catch (IOException e) { part(e, "Saves didn't sync: ", out); }
+            if (cloudOn(this)) try { say("Syncing saves…"); Cloud c = cloud(store); String m = c.sync(new SteamCloud(s, Steam.GAME, device()), playing, this::ask); if (!c.later) settings.edit().putLong("synced_at", System.currentTimeMillis()).apply(); if (!m.isEmpty()) out.add(m); } catch (IOException e) { part(e, "Saves didn't sync: ", out); }
             if (mods) try { say("Checking your Workshop mods…"); String m = store.mods().sync(new Workshop(s).subscribed(), s.http, this::say); if (!m.isEmpty()) out.add("Workshop: " + m + "."); } catch (IOException e) { part(e, "Mods didn't sync: ", out); }
         }
         return out.isEmpty() ? "Everything is in sync with Steam." : String.join(" ", out);
@@ -156,19 +243,17 @@ public class MainActivity extends Activity implements DisplayManager.DisplayList
         } catch (org.json.JSONException e) { return "(couldn't read the list of saves)"; }
         return b.length() == 0 ? "(no saves listed)" : b.toString();
     }
-    private void say(String t) { runOnUiThread(() -> status.setText(t)); }
+    private void say(String t) { runOnUiThread(() -> tell(t)); }
     private void showQr(String url) {
         if (!busy) return;
-        list.removeAllViews(); text("Sign in to Steam", 26);
-        text("On your phone, open the Steam app, tap Steam Guard, then scan this code. Tycoon Runner never sees your password.", 15);
-        ImageView v = new ImageView(this); v.setImageBitmap(qr(url)); v.setContentDescription("Steam sign-in code"); list.addView(v, new LinearLayout.LayoutParams(dp(240), dp(240)));
-        live("Approve in the Steam app on this device", () -> { try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).setPackage("com.valvesoftware.android.steam.community")); } catch (ActivityNotFoundException e) { status.setText("The Steam app isn't installed on this device."); } });
-        cancelButton("Cancel"); status = text("Waiting for approval…", 15);
+        clear("Sign in to Steam"); LinearLayout[] c = columns(1, 1.2f); ImageView v = new ImageView(this); v.setImageBitmap(qr(url)); v.setContentDescription("Steam sign-in code"); int d = dp(Math.min(260, getResources().getConfiguration().screenHeightDp - 130)); c[0].addView(v, new LinearLayout.LayoutParams(d, d));
+        c[1].addView(text("On your phone, open the Steam app, tap Steam Guard, then scan this code. Tycoon Runner never sees your password.", 15, TEXT));
+        c[1].addView(button("Approve in the Steam app on this device", () -> { try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).setPackage("com.valvesoftware.android.steam.community")); } catch (ActivityNotFoundException e) { tell("The Steam app isn't installed on this device."); } }), gap(16)); c[1].addView(cancel("Cancel"), gap(10)); tell("Waiting for approval…");
     }
-    private void showProgress(String cancel) { if (!busy) return; list.removeAllViews(); text("Steam", 26); status = text("Connecting to Steam…", 15); cancelButton(cancel); }
-    private void cancelButton(String t) { live(t, () -> { if (worker != null) worker.interrupt(); status.setText("Stopping…"); }); }
-    /** A button that works while a job is running. */
-    private void live(String t, Runnable r) { Button b = new Button(this); b.setText(t); b.setAllCaps(false); b.setOnClickListener(v -> r.run()); list.addView(b); }
+    private void showProgress(String cancel) { if (!busy) return; clear("Steam"); tell("Connecting to Steam…"); LinearLayout l = line(); l.addView(cancel(cancel)); list.addView(l, gap(16)); }
+    /** An empty page for a running job. */
+    private void clear(String title) { list.removeAllViews(); java.util.Arrays.fill(says, null); drawn = -1; list.addView(bold(title, 22, TEXT)); message(); View s = new View(this); list.addView(s, new LinearLayout.LayoutParams(1, dp(12))); }
+    private Button cancel(String t) { return button(t, () -> { if (worker != null) worker.interrupt(); tell("Stopping…"); }); }
     private static Bitmap qr(String url) {
         try {
             com.google.zxing.common.BitMatrix m = new com.google.zxing.qrcode.QRCodeWriter().encode(url, com.google.zxing.BarcodeFormat.QR_CODE, 480, 480); Bitmap b = Bitmap.createBitmap(480, 480, Bitmap.Config.RGB_565);
@@ -176,17 +261,17 @@ public class MainActivity extends Activity implements DisplayManager.DisplayList
         } catch (com.google.zxing.WriterException e) { throw new IllegalStateException(e); }
     }
     private void update() {
-        if (GameActivity.current != null) { status.setText("Save and exit the game first, then update."); return; }
+        if (GameActivity.current != null) { tell("Save and exit the game first, then update."); return; }
         Updater.Release r = update;
-        run(false, () -> { Updater.install(this, Updater.download(this, r, t -> runOnUiThread(() -> status.setText(t)))); return "Android will ask you to confirm the update."; });
+        run(false, () -> { Updater.install(this, Updater.download(this, r, t -> runOnUiThread(() -> tell(t)))); return "Android will ask you to confirm the update."; });
     }
     private void run(boolean stopGame, Job j) { run(stopGame, j, null); }
     private void run(boolean stopGame, Job j, Runnable after) {
         if (stopGame && GameActivity.current != null) GameActivity.current.finishAndRemoveTask(); // it would write old data back
-        busy = true; status.setText("Working…"); getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        busy = true; tell("Working…"); getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         worker = new Thread(() -> {
             String m; try { m = j.run(); } catch (Exception e) { if (Thread.currentThread().isInterrupted()) m = "Stopped."; else { store.log("job failed " + android.util.Log.getStackTraceString(e)); m = "Didn't work: " + e.getMessage(); } }
-            String msg = m; runOnUiThread(() -> { busy = false; if (isDestroyed()) return; getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); draw(); status.setText(msg); if (after != null) after.run(); });
+            String msg = m; runOnUiThread(() -> { busy = false; if (isDestroyed()) return; getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); draw(); tell(msg); if (after != null) after.run(); });
         }); worker.start();
     }
 }

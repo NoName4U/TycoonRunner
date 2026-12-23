@@ -10,7 +10,7 @@ Unofficial, and not affiliated with or endorsed by Greenheart Games. **No game f
    Or copy your PC `Game Dev Tycoon` folder, or a zip of it, to the device and import that.
 3. Play.
 
-With a Steam sign-in, **Steam Workshop mods** browses the Workshop and adds mods, and saves sync with Steam Cloud when you press Play and when you exit. Steam also counts your play time and unlocks achievements as you earn them. **Show me as in-game to friends** is off unless you turn it on.
+With a Steam sign-in, **Workshop mods** browses the Workshop and adds mods, and saves sync with Steam Cloud when you press Play and when you exit. Steam also counts your play time and unlocks achievements as you earn them. The start screen shows how each of these is doing. **Show me as in-game**, in Settings, is off unless you turn it on.
 
 The app checks this repo for new releases when it opens. Android asks you to confirm each update.
 
@@ -26,6 +26,7 @@ The PC game is HTML and JavaScript. `GameActivity` serves the imported folder to
   are removed when a subscription ends, and never because of an empty reply.
 - `Cloud.java` decides which way saves sync; `SteamCloud.java` moves them. It runs outside the game, whose own cloud code can overwrite saves when
   a second device joins. If both sides changed, the player chooses, and the replaced side is copied first. Saves under a running game are never changed.
+- `Screen.java` holds the look the app's own screens share: pure black for OLED, with a white outline on whatever the controller has selected.
 - `PlayTime.java` tells Steam the game is running, only while it is on screen. Playing in two places signs an account off, so it waits while the
   account is in a game elsewhere.
 - Inside the game, Steam is a stand-in. Achievements go to the app, which stores them on Steam and tells the game only once Steam has them; until then the game sends them again whenever a save is loaded. Steam replaces up to 32 achievements with every write, so `Achievements.java` always starts from a fresh read, only adds, and reads back afterwards.
@@ -57,3 +58,6 @@ GPL-3.0, for the code in this repo only. Game Dev Tycoon belongs to Greenheart G
 
 The app includes JavaSteam and Bouncy Castle (MIT), OkHttp, Kotlin, ZXing and Apache Commons Lang (Apache 2.0), Protocol Buffers and
 zstd-jni (BSD), and XZ for Java (0BSD).
+
+The Android robot is reproduced or modified from work created and shared by Google and used according to terms described in the
+Creative Commons 3.0 Attribution License.

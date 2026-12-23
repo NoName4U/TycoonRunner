@@ -5,7 +5,6 @@ import in.dragonbra.javasteam.enums.*;
 import in.dragonbra.javasteam.protobufs.steamclient.SteammessagesClientserver.CMsgClientGamesPlayed;
 import java.io.*;
 import java.util.*;
-import java.util.function.Consumer;
 
 /**
  * The game's link to Steam while it plays: tells Steam it is running, so the hours count, and unlocks achievements. Runs from {@code new} until {@link #stop}, reconnecting when the connection drops.
@@ -13,12 +12,27 @@ import java.util.function.Consumer;
  */
 final class PlayTime {
     interface SignIn { Steam open() throws IOException; }
-    /** Achievements the game has awarded and Steam hasn't confirmed. Outlives one of these, since the game can leave the screen before they are sent. */
-    static final class Earned { private final Set<String> ids = new LinkedHashSet<>(); synchronized void add(String id) { ids.add(id); } synchronized List<String> get() { return new ArrayList<>(ids); } synchronized void done(Collection<String> d) { ids.removeAll(d); } }
-    private final boolean hours, visible; private final Earned earned; private final Consumer<String> unlocked; private long tryAgain;
-    private final SignIn in; private final Consumer<String> log; private final Thread thread; private boolean stopped;
-    /** {@code visible} shows the account online and in the game to friends, which needs {@code hours}. {@code unlocked} gets each achievement Steam has confirmed. */
-    PlayTime(SignIn in, boolean hours, boolean visible, Earned earned, Consumer<String> unlocked, Consumer<String> log) { this.hours = hours; this.visible = visible; this.earned = earned; this.unlocked = unlocked; this.in = in; this.log = log; thread = new Thread(this::run, "play time"); thread.setDaemon(true); thread.start(); }
+    /** One run of the game. Outlives a PlayTime, since the game can leave the screen before its achievements are sent. */
+    static final class Session {
+        private final Set<String> ids = new LinkedHashSet<>(); private long counted; private int unlocked;
+        synchronized void add(String id) { ids.add(id); }
+        synchronized List<String> get() { return new ArrayList<>(ids); }
+        synchronized void done(Collection<String> d, int fresh) { ids.removeAll(d); unlocked += fresh; }
+        synchronized void count(long nanos) { counted += nanos; }
+        synchronized long seconds() { return counted / 1000000000L; }
+        synchronized int waiting() { return ids.size(); }
+        synchronized int unlocked() { return unlocked; }
+    }
+    interface Report { void log(String s); /** Steam has confirmed these. */ default void achieved(Achievements.Result r) { } default void ended() { } }
+    static final int CONNECTING = 0, COUNTING = 1, ELSEWHERE = 2, READY = 3, STOPPED = 4;
+    volatile int state = CONNECTING; /** How Steam says friends see this account. */ volatile String shown = ""; private volatile long since;
+    private final boolean hours, visible; private final Session session; private final Report report; private long tryAgain;
+    private final SignIn in; private final Thread thread; private boolean stopped;
+    /** {@code visible} shows the account online and in the game to friends, which needs {@code hours}. */
+    PlayTime(SignIn in, boolean hours, boolean visible, Session session, Report report) { this.hours = hours; this.visible = visible; this.session = session; this.report = report; this.in = in; thread = new Thread(() -> { try { run(); } finally { pauseCount(); state = STOPPED; report.ended(); } }, "play time"); thread.setDaemon(true); thread.start(); }
+    /** Seconds Steam has been told about in this session, so far. */
+    long seconds() { long s = since; return session.seconds() + (s == 0 ? 0 : (System.nanoTime() - s) / 1000000000L); }
+    private void pauseCount() { long s = since; since = 0; if (s != 0) session.count(System.nanoTime() - s); }
 
     /** Returns at once. Steam is told in the background. */
     void stop() { synchronized (this) { stopped = true; notifyAll(); } }
@@ -30,27 +44,28 @@ final class PlayTime {
         for (long retry = 15000; !pause(0); retry = Math.min(retry * 2, 300000)) {
             try (Steam s = in.open()) {
                 if (pause(3000)) return; // Steam says right after sign-in if the account is playing elsewhere
-                boolean told = false; String shown = "";
+                boolean told = false; shown = "";
                 while (s.alive()) {
-                    if (s.playingElsewhere()) { if (told) log.accept("play time: paused, playing on another device"); told = false; }
-                    else if (!told && hours) { if (visible) s.showOnline(); send(s, true); told = true; retry = 15000; log.accept("play time: Steam told the game is running"); }
-                    if (!shown.equals(s.shown())) log.accept("play time: friends see " + (shown = s.shown()));
+                    if (s.playingElsewhere()) { if (told) report.log("play time: paused, playing on another device"); told = false; pauseCount(); state = ELSEWHERE; }
+                    else if (!told && hours) { if (visible) s.showOnline(); send(s, true); told = true; since = System.nanoTime(); state = COUNTING; retry = 15000; report.log("play time: Steam told the game is running"); }
+                    else if (!hours) state = READY;
+                    if (!shown.equals(s.shown())) report.log("play time: friends see " + (shown = s.shown()));
                     unlock(s);
-                    if (pause(1000)) { tryAgain = 0; unlock(s); if (told && s.alive()) { send(s, false); log.accept("play time: Steam told the game stopped"); Thread.sleep(1000); } return; } // let it leave before disconnecting
+                    if (pause(1000)) { tryAgain = 0; unlock(s); if (told && s.alive()) { send(s, false); pauseCount(); report.log("play time: Steam told the game stopped"); Thread.sleep(1000); } return; } // let it leave before disconnecting
                 }
-                log.accept("play time: lost the connection to Steam");
-            } catch (Steam.SignInExpired e) { log.accept("play time: " + e.getMessage()); return;
-            } catch (IOException | RuntimeException e) { log.accept("play time: " + e);
+                report.log("play time: lost the connection to Steam");
+            } catch (Steam.SignInExpired e) { report.log("play time: " + e.getMessage()); return;
+            } catch (IOException | RuntimeException e) { report.log("play time: " + e);
             } catch (InterruptedException e) { return; }
-            if (pause(retry)) return;
+            pauseCount(); state = CONNECTING; if (pause(retry)) return;
         }
     }
     private void unlock(Steam s) {
-        List<String> ids = earned.get(); if (ids.isEmpty() || !s.alive() || tryAgain != 0 && System.nanoTime() - tryAgain < 0) return;
+        List<String> ids = session.get(); if (ids.isEmpty() || !s.alive() || tryAgain != 0 && System.nanoTime() - tryAgain < 0) return;
         try {
-            Set<String> have = new Achievements(s).unlock(ids); earned.done(ids); for (String id : have) unlocked.accept(id);
-            log.accept("achievements: Steam has " + have); if (have.size() < ids.size()) { ids.removeAll(have); log.accept("achievements: not on Steam " + ids); }
-        } catch (IOException | RuntimeException e) { tryAgain = System.nanoTime() + 60000000000L; log.accept("achievements: " + e); } // the game also sends them again next time a save is loaded
+            Achievements.Result r = new Achievements(s).unlock(ids); session.done(ids, r.fresh.size()); report.achieved(r);
+            report.log("achievements: Steam has " + r.have + ", new " + r.fresh.size()); if (r.have.size() < ids.size()) { ids.removeAll(r.have); report.log("achievements: not on Steam " + ids); }
+        } catch (IOException | RuntimeException e) { tryAgain = System.nanoTime() + 60000000000L; report.log("achievements: " + e); } // the game also sends them again next time a save is loaded
     }
     private static void send(Steam s, boolean playing) {
         ClientMsgProtobuf<CMsgClientGamesPlayed.Builder> m = new ClientMsgProtobuf<>(CMsgClientGamesPlayed.class, EMsg.ClientGamesPlayedWithDataBlob);
