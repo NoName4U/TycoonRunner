@@ -27,8 +27,17 @@ public class DeviceCheck extends Instrumentation {
             w.loadDataWithBaseURL("https://appassets.androidplatform.net/x/", "<p>x</p>", "text/html", "utf-8", null); });
         say("java null in page: " + q.poll(100, TimeUnit.SECONDS));
     }
+    /** Real Steam, no account: am instrument -w -e mode steam. Checks the encrypted sign-in and downloads a free package. */
+    void steamCheck() throws Exception {
+        Context c = getTargetContext(); SteamAccount a = new SteamAccount(c); boolean had = a.saved();
+        if (!had) { a.save(new Steam.Account("someone", "secret-token")); Steam.Account b = new SteamAccount(c).load(); say("account round trip " + (b != null && b.name.equals("someone") && b.token.equals("secret-token")) + ", encrypted " + !Store.read(new File(c.getFilesDir(), "steam-account")).contains("secret")); a.forget(); say("forgotten " + (new SteamAccount(c).load() == null)); }
+        File to = new File(c.getCacheDir(), "steam-test"); Store.delete(to); long t = SystemClock.uptimeMillis();
+        try (Steam s = Steam.connect()) { s.logOnAnonymous(); say("logged on in " + (SystemClock.uptimeMillis() - t) + " ms, game depots " + Steam.build(s.depots(Steam.GAME)).trim()); long[] n = {0, 0}; s.download(1007, s.depots(1007), to, null, x -> true, (d, all) -> { synchronized (n) { n[0] = Math.max(n[0], d); n[1] = all; } }); say("downloaded " + n[0] + " of " + n[1] + ", files " + to.list().length + ", " + (SystemClock.uptimeMillis() - t) / 1000 + "s"); }
+        finally { Store.delete(to); }
+    }
     @Override public void onStart() {
         try {
+            if ("steam".equals(args.getString("mode"))) { steamCheck(); finish(Activity.RESULT_OK, out); return; }
             if ("null".equals(args.getString("mode"))) { nullCheck(); finish(Activity.RESULT_OK, out); return; }
             Context c = getTargetContext(); Store s = new Store(c); long t = SystemClock.uptimeMillis();
             if (!s.ready()) { s.importGameZip(Uri.fromFile(new File(c.getFilesDir(), "game.zip")), x -> {}); say("import ok in " + (SystemClock.uptimeMillis() - t) / 1000 + "s, workshop mods " + new File(s.game, "mods_ws").list().length); }

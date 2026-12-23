@@ -2,13 +2,26 @@ plugins { id 'com.android.application' }
 android {
     namespace 'app.tycoonrunner'
     compileSdk 35
-    defaultConfig { applicationId 'app.tycoonrunner'; minSdk 29; targetSdk 35; versionCode 4; versionName '0.4'; testInstrumentationRunner 'app.tycoonrunner.DeviceCheck' }
+    defaultConfig { applicationId 'app.tycoonrunner'; minSdk 29; targetSdk 35; versionCode 5; versionName '0.5'; testInstrumentationRunner 'app.tycoonrunner.DeviceCheck' }
     // The release key is not in the repo. Without it, builds use the local debug key and can't update an official install.
     def key = new Properties(), keyFile = rootProject.file('keystore.properties')
     if (keyFile.exists()) { keyFile.withInputStream { key.load(it) }
         signingConfigs { side { storeFile file('sideload.keystore'); storePassword key.storePassword; keyAlias key.keyAlias; keyPassword key.keyPassword } } }
     buildTypes { configureEach { signingConfig keyFile.exists() ? signingConfigs.side : signingConfigs.debug } }
+    packaging { dex { useLegacyPackaging true }; resources { excludes += ['META-INF/**', 'org/bouncycastle/**', '**/*.proto', 'DebugProbesKt.bin'] } }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
     testOptions { unitTests { includeAndroidResources true; all { if (System.getenv('ROBO_DIR')) { systemProperty 'robolectric.offline', 'true'; systemProperty 'robolectric.dependency.dir', System.getenv('ROBO_DIR') }; maxHeapSize = '1500m'; systemProperty 'game.zip', System.getenv('GAME_ZIP') ?: '' } } }
 }
-dependencies { testImplementation 'junit:junit:4.13.2'; testImplementation 'org.robolectric:robolectric:4.14.1' }
+dependencies {
+    // Steam. ktor is left out because Steam.java brings its own connection.
+    implementation('in.dragonbra:javasteam:1.8.0') { exclude group: 'io.ktor' }
+    implementation 'com.google.protobuf:protobuf-java:4.31.1'
+    implementation 'com.squareup.okhttp3:okhttp:5.3.2'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2'
+    implementation 'org.bouncycastle:bcprov-jdk18on:1.82'
+    implementation 'org.tukaani:xz:1.10'
+    implementation 'com.github.luben:zstd-jni:1.5.7-6@aar'
+    implementation 'com.google.zxing:core:3.5.3' // QR code
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.14.1'
+}

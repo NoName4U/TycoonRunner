@@ -6,8 +6,9 @@ Unofficial, and not affiliated with or endorsed by Greenheart Games. **No game f
 
 ## Install
 1. Download the APK from [Releases](https://github.com/NoName4U/TycoonRunner/releases/latest) and open it on your device.
-2. Copy your PC `Game Dev Tycoon` folder, or a zip of it, to the device.
-3. Open Tycoon Runner, import the game, and play.
+2. Open Tycoon Runner and tap **Download from Steam**. Scan the code with the Steam app, using the account that owns the game.
+   Or copy your PC `Game Dev Tycoon` folder, or a zip of it, to the device and import that.
+3. Play.
 
 The app checks this repo for new releases when it opens. Android asks you to confirm each update.
 
@@ -16,7 +17,10 @@ The PC game is HTML and JavaScript. `GameActivity` serves the imported folder to
 `app/src/main/assets/shim.js` stands in for the desktop parts (`fs`, `path`, `nw.gui`, the Steam plugin).
 
 - Saves are files in the app's private storage, not WebView localStorage, which is too small.
-- Steam is a stub. Achievements are never confirmed, so the game keeps them queued for later.
+- `Steam.java` signs in and downloads the Windows depot with [JavaSteam](https://github.com/Longi94/JavaSteam). It reuses files whose hash
+  matches, so downloads resume and updates only fetch changes. It has no Android code, so it can be tested on a desktop JVM.
+- Sign-in is by QR code only. `SteamAccount` encrypts the token with the Android Keystore. Never log it or expose it to the game's page.
+- Inside the game, Steam is still a stub. Achievements are never confirmed, so the game keeps them queued for later.
 - **Workshop sync must fail, never return an empty list.** The game deletes any Workshop mod missing from a successful reply.
 - `file://` is stripped from mod scripts as they are served.
 - **The game and mods are offline.** Only the app itself uses the internet. `GameActivity` blocks the WebView's network,
@@ -34,7 +38,12 @@ To release: raise `versionCode` and `versionName`, build, then publish a GitHub 
 ## Tests
 - `DeviceCheck` (androidTest): imports a real copy, then plays through the WebView. The import and PC save steps have passed on an Android 14 emulator.
   The game steps have not run: WebView crashed on that emulator even on a blank page.
+- `DeviceCheck` with `-e mode steam`: real Steam without an account. Passed on an Android 11 emulator: encrypted sign-in storage, finding the
+  game's depot, and downloading a free package. Signing in and downloading the game itself need an account that owns it.
 - `StoreTest` (unit tests): written but not yet run, because Robolectric's runtime couldn't be downloaded.
 
 ## License
 GPL-3.0, for the code in this repo only. Game Dev Tycoon belongs to Greenheart Games.
+
+The app includes JavaSteam and Bouncy Castle (MIT), OkHttp, Kotlin, ZXing and Apache Commons Lang (Apache 2.0), Protocol Buffers and
+zstd-jni (BSD), and XZ for Java (0BSD).

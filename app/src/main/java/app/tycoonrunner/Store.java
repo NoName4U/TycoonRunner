@@ -133,6 +133,18 @@ final class Store {
             }
         }
     }
+    /** Downloads or updates the game. Partial downloads are kept, so trying again continues. Returns false if it was already up to date. */
+    boolean downloadGame(Steam steam, Progress p) throws IOException {
+        List<Steam.Depot> ds = steam.depots(Steam.GAME); String build = Steam.build(ds);
+        File mark = new File(ctx.getFilesDir(), "game-steam.build"), s = new File(ctx.getFilesDir(), "game-steam");
+        if (ready() && steamBuild().isFile() && read(steamBuild()).equals(build)) return false;
+        if (!mark.isFile() || !read(mark).equals(build)) { delete(s); Files.write(mark.toPath(), build.getBytes(StandardCharsets.UTF_8)); }
+        s.mkdirs(); long[] shown = {-1};
+        steam.download(Steam.GAME, ds, s, ready() ? game : null, Store::wanted, (done, all) -> { long pc = done * 100 / Math.max(1, all); synchronized (shown) { if (pc <= shown[0]) return; shown[0] = pc; } p.at("Downloading… " + pc + "% of " + (all >> 20) + " MB"); });
+        finish(s); Files.write(steamBuild().toPath(), build.getBytes(StandardCharsets.UTF_8)); mark.delete(); return true;
+    }
+    /** Which Steam build is installed. Missing after a zip or folder import. */
+    private File steamBuild() { return new File(ctx.getFilesDir(), "steam-build"); }
     private File staging() { File s = new File(ctx.getFilesDir(), "game-new"); delete(s); s.mkdirs(); return s; }
     private void finish(File s) throws IOException {
         if (!new File(s, CODE).isFile()) throw new IOException("The game copy is incomplete");
@@ -141,6 +153,7 @@ final class Store {
             if (had != null) for (File m : had) { File t = new File(new File(s, d), m.getName()); if (!t.exists()) Files.move(m.toPath(), t.toPath()); }
         }
         File old = new File(ctx.getFilesDir(), "game-old"); delete(old);
+        steamBuild().delete();
         if (game.exists()) Files.move(game.toPath(), old.toPath());
         Files.move(s.toPath(), game.toPath()); delete(old);
     }
@@ -174,7 +187,7 @@ final class Store {
             else if (wanted(name)) { f.getParentFile().mkdirs(); try (InputStream i = z.getInputStream(e)) { Files.copy(i, f.toPath(), StandardCopyOption.REPLACE_EXISTING); } }
         }
     }
-    private static File inside(File dir, String name) throws IOException {
+    static File inside(File dir, String name) throws IOException {
         File f = new File(dir, name); if (!f.getCanonicalPath().startsWith(dir.getCanonicalPath() + "/")) throw new IOException("Unsafe path: " + name); return f;
     }
 
