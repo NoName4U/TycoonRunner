@@ -184,4 +184,50 @@
     if (c) c.click(); else window.__menu();
   };
   window.__room = function (k) { var e = new KeyboardEvent('keyup', { bubbles: true, keyCode: k, which: k }); document.dispatchEvent(e); };
+
+  // ---- game info on the other screen ----
+  // While the app shows these panels on a second screen (info.html), they are hidden here. If that screen goes away, they come back.
+  var hide = document.createElement('style'), sent = null, showing = false;
+  hide.textContent = '#gameSalesContainer,#trendContainer,#consoleMaintenanceContainer,.hwCard,.rndCard,#gameSalesContainer *,.hwCard *,.rndCard *{visibility:hidden!important}#gameSalesContainer,#trendContainer{height:0!important;min-height:0!important;margin:0!important;padding:0!important;border:0!important;overflow:hidden!important}';
+  function short(v) { return UI.getShortNumberString(v); }
+  function cash(v) { return (v < 0 ? '-' : '') + short(Math.abs(v)); }
+  function plus(v) { return (v < 0 ? '-' : '+') + short(Math.abs(v)); }
+  function local(u) { try { u = String(u); if (/^data:image\//.test(u)) return u; var a = new URL(fix(u), document.baseURI); return a.origin === location.origin ? a.pathname : null; } catch (e) { return null; } }
+  function report(id) { return [].filter.call(document.querySelectorAll('#gameSalesContainer .btn-generate-report'), function (b) { return b.getAttribute('data-id') === id; })[0]; }
+  function number(a) { return (a || []).slice(-40).map(function (v) { return Math.round(v) || 0; }); }
+  function info() {
+    var G = window.GameManager, c = G && G.company; if (!c || !c.gameLog || !window.UI) return null;
+    var tag = window.tagMod, sheet = tag && [].filter.call(document.querySelectorAll('link[href*="/css/hud.css"]'), function (l) { return /TAG/i.test(l.href); })[0], art = sheet ? local(sheet.href).replace(/css\/hud\.css$/, 'Img/icon-svgs/grey/') : null;
+    var consoles = (c.licencedPlatforms || []).filter(function (p) { return p.isCustom === true && p.nextSalesCash > 0 && (p.salesCashLog || []).length; });
+    var games = c.gameLog.filter(function (g) { return g.currentSalesCash < g.totalSalesCash && (g.salesCashLog || []).length; });
+    var sales = games.reverse().map(function (g) {
+      var rev = g.revenue || g.currentSalesCash, cost = g.costs || 0, b = report(g.id), r = g.reviews || [], sum = r.reduce(function (n, x) { return n + x.score; }, 0);
+      var stats = [['Units', short(g.unitsSold), ''], ['Profit', cash(rev - cost), rev < cost ? 'rt' : 'gt'], ['Revenue', cash(rev), ''], ['Cost', cash(cost), 'rt'], ['Fans', plus(g.fansChanged || 0), g.fansChanged < 0 ? 'rt' : 'gt'], ['Hype', plus(Math.floor(g.hypePoints || 0)), 'yt']];
+      return { id: g.id, name: g.title, about: [g.topic && g.topic.name, [g.genre && g.genre.name, g.secondGenre && g.secondGenre.name].filter(Boolean).join('-')].filter(Boolean).join(' / '), score: r.length ? Math.round(sum / r.length * 100) / 100 : null, rank: g.currentSalesRank, report: b ? b.classList.contains('disabledButton') ? -1 : 1 : 0, sales: number(g.salesCashLog), upkeep: g.flags && g.flags.mmo ? number(g.maintenanceLog) : null, stats: stats };
+    }).concat(consoles.map(function (p) {
+      var stats = [['Units', short(p.currentUnitsSold || 0), '']], cost = tag && tag.getConsoleCost ? tag.getConsoleCost(p) : null, rev = p.currentSalesCash; // only TAG works out what a console cost
+      if (cost != null) stats.push(['Profit', cash(rev - cost), rev < cost ? 'rt' : 'gt']); stats.push(['Revenue', cash(rev), '']); if (cost != null) stats.push(['Cost', cash(cost), 'rt']);
+      return { id: p.id, console: true, name: p.name, about: 'Console' + (p.version ? ', generation ' + p.version : ''), icon: local(p.iconUri), rank: 0, sales: number(p.salesCashLog), upkeep: null, stats: stats };
+    }));
+    function lab(cls, zone, budget, project, icon) {
+      var i = document.querySelector(cls + ' .projectIcon');
+      return { icon: art && art + icon, budget: Math.round(100 * (budget || 0)), cost: short(G.getLabCostPerMonth(zone)), project: project ? { name: project.name, icon: i && local(i.src), progress: project.progress || 0, points: String(Math.max(0, Math.round(project.startPoints - project.remainingPoints))).replace(/\B(?=(\d{3})+$)/g, ',') } : null };
+    }
+    var big = c.currentLevel === 4, hw = big && c.flags.hwLabUnlocked ? lab('.hwCard', 0, c.flags.hwBudget, G.currentHwProject, 'console-gray.svg') : null;
+    if (hw) hw.repairs = consoles.filter(function (p) { return p.currentSalesCash > 0 && (p.maintenanceLog || []).length; }).map(function (p) { var s = p.satisFaction == null ? 1 : p.satisFaction; return { name: p.name, points: p.maintenancePoints, log: number(p.maintenanceLog), fixed: number(p.repairPointsLog), mood: s <= .33 ? 'Bad' : s <= .66 ? 'Okay' : 'Good' }; });
+    var trend = c.flags.trends && c.flags.trends.currentTrend;
+    return { look: tag ? document.body.classList.contains('dark-mode') ? 'dark' : 'light' : 'van', trend: trend && trend.label || '', sales: sales, hw: hw, rnd: big && c.flags.rndLabUnlocked ? lab('.rndCard', 2, c.flags.rndBudget, G.currentRnDProject, 'research_grey_no_circle.svg') : null,
+      past: c.gameLog.filter(function (g) { return games.indexOf(g) < 0; }).slice(-8).reverse().map(function (g) { var r = g.reviews || []; return [g.title, r.length ? (r.reduce(function (n, x) { return n + x.score; }, 0) / r.length).toFixed(1) : '']; }) };
+  }
+  function share() {
+    var on = !!(B.infoOn && B.infoOn()), t;
+    if (on) try { t = JSON.stringify(info()); } catch (e) { if (sent !== 'failed') note('info: ' + (e && e.stack || e)); sent = 'failed'; on = false; } // a mod changed something: leave the panels where they are
+    if (on !== showing) { showing = on; if (on) { document.head.appendChild(hide); sent = null; } else hide.remove(); }
+    if (on && t !== sent) { sent = t; B.info(t); }
+  }
+  setInterval(share, 500);
+  window.__budget = function (lab, v) { var c = window.GameManager && GameManager.company; if (!c) return; c.flags[lab === 'hw' ? 'hwBudget' : 'rndBudget'] = Math.max(0, Math.min(100, v)) / 100; VisualsManager.updateProjectStatusCards(); share(); };
+  window.__report = function (id) { var b = report(id); if (b) b.click(); };
+  // The game's own menu for a card, such as "Take off market", in the middle of the game screen.
+  window.__card = function (id) { if (document.querySelector('.simplemodal-data,.ui-dialog:not([style*="display: none"])')) return; UI.salesContainerClick({ screenX: innerWidth / 2, screenY: innerHeight / 2 }, id); };
 })();

@@ -12,6 +12,8 @@ Unofficial, and not affiliated with or endorsed by Greenheart Games. **No game f
 
 With a Steam sign-in, **Workshop mods** browses the Workshop and adds mods, and saves sync with Steam Cloud when you press Play and when you exit. Steam also counts your play time and unlocks achievements as you earn them. The start screen shows how each of these is doing. **Show me as in-game**, in Settings, is off unless you turn it on.
 
+On a device with two screens, **Game info on the other screen** in Settings moves the sales, lab and trend panels to the screen the game isn't using. It is off unless you turn it on.
+
 The app checks this repo for new releases when it opens. Android asks you to confirm each update.
 
 ## How it works
@@ -27,6 +29,7 @@ The PC game is HTML and JavaScript. `GameActivity` serves the imported folder to
 - `Cloud.java` decides which way saves sync; `SteamCloud.java` moves them. It runs outside the game, whose own cloud code can overwrite saves when
   a second device joins. If both sides changed, the player chooses, and the replaced side is copied first. Saves under a running game are never changed.
 - `Screen.java` holds the look the app's own screens share: pure black for OLED, with a white outline on whatever the controller has selected.
+- `Info.java` and `assets/info.html` draw the game's panels on the second screen. `shim.js` sends them what to draw, and hides the originals only while that screen is showing.
 - `PlayTime.java` tells Steam the game is running, only while it is on screen. Playing in two places signs an account off, so it waits while the
   account is in a game elsewhere.
 - Inside the game, Steam is a stand-in. Achievements go to the app, which stores them on Steam and tells the game only once Steam has them; until then the game sends them again whenever a save is loaded. Steam replaces up to 32 achievements with every write, so `Achievements.java` always starts from a fresh read, only adds, and reads back afterwards.

@@ -1,0 +1,77 @@
+<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<meta name="viewport" content="width=800,user-scalable=no"><style>
+/* The colours are TAG Mod's own, or the original game's without it, so each thing looks the way it does on the game screen. */
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent;user-select:none}html,body{height:100%;background:#000;overflow:hidden}
+body{--c:#000;--t:#c1cedf;--s:#8a9398;--l:#363940;--tr:#363940;--g:linear-gradient(#57d68d,#27ae60);--co:linear-gradient(#1abc9c,#5cace2);--rp:linear-gradient(#1abc9c,#5cace2);--rd:linear-gradient(#e74c3c,#ab3226);--hw:linear-gradient(#6dcff6,#00aeef);--rn:linear-gradient(#f1c40f,#f39c12);--gt:#2fc06d;--rt:#e74c3c;--yt:#e99c13;--o:1px solid #474b53;--ring:#1c1e22;--l1:#e74c3c;--l2:#f7941d;
+padding:12px 14px 0;display:flex;flex-direction:column;color:var(--t);font:14px/1.3 Roboto,sans-serif}
+.light{--c:linear-gradient(#f2f2f2,#e5eef3);--t:#4c5660;--s:#67727a;--l:#cdd6db;--tr:#8a9398;--gt:#1d8549;--rt:#c5382a;--yt:#9a6203;--o:0;--ring:#dfe6ea}
+.van{--c:#fff;--t:#000;--s:#444;--l:#ddd;--tr:#e4e4e4;--g:#56d856;--co:#00bfff;--rp:#56d856;--rd:#f00;--hw:deepskyblue;--rn:orange;--gt:green;--rt:#c00;--yt:#000;--o:2px solid #a4a4a4;--l1:#2d2d2d;--l2:#2d2d2d}
+#m{display:grid;grid-template-columns:1fr 326px;gap:12px;flex:1;min-height:0}#m.one{grid-template-columns:1fr}#s,#r{overflow-y:auto;min-height:0;scrollbar-width:none}::-webkit-scrollbar{display:none}
+#s{display:grid;gap:10px}#r{display:flex;flex-direction:column;gap:10px}#r>*{flex:none}
+.c{border:var(--o);border-radius:5px;background:var(--c);min-height:0;overflow:hidden}#s .c{padding:7px 12px;display:flex;flex-direction:column}
+.hd{display:flex;align-items:center;gap:10px}.n{font-weight:500;font-size:16px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}.van .n{font-weight:400}.n small{display:block;font-weight:400;font-size:13px;color:var(--s);overflow:hidden;text-overflow:ellipsis}.k{margin-left:auto;white-space:nowrap}
+.sc{width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex:none;position:relative;font-size:14px;font-weight:500}.sc:before{content:"";position:absolute;top:4px;left:4px;right:4px;bottom:4px;border-radius:50%;background:var(--c)}.sc span{position:relative}.ci{width:38px;height:36px;flex:none;object-fit:contain}.van .sc{background:none!important;border:2px solid #a4a4a4}.van .sc:before{display:none}
+.bt{background:var(--hw);color:#fff;font-weight:500;border-radius:5px;padding:9px 13px;margin:-3px 0;font-size:13px;text-shadow:1px 1px 0 #0006}.bt.off{opacity:.4}
+.m{display:grid;grid-template-columns:1fr 250px;gap:14px;align-items:end;margin-top:5px;flex:1;min-height:0}.ch{display:flex;align-items:flex-end;gap:1px;height:100%;max-height:100%;position:relative;overflow:hidden}.ch i{flex:1;height:100%;position:relative}.ch i:before,.ch i s{content:"";position:absolute;left:0;right:0;bottom:0;height:var(--h);background:var(--g)}.ch i s{height:var(--u);background:var(--rd)}.x i:before{background:var(--co)}.rr i:before{background:var(--rd)}.rr i s{background:var(--rp)}
+.q{display:grid;grid-template-columns:1fr 1fr;gap:1px 14px;font-size:13px}.q div{display:flex;justify-content:space-between}b{font-weight:500}.gt{color:var(--gt)}.rt{color:var(--rt)}.yt{color:var(--yt)}
+.big .m{display:flex;flex-direction:column;align-items:stretch;gap:12px;padding-bottom:4px}.big .ch{flex:1;min-height:0;height:auto;margin-top:6px}.big .ch i{max-width:56px}.big .q{grid-template-columns:1fr 1fr 1fr;gap:4px 28px;font-size:15px}.big .n{font-size:19px}
+.lh{display:flex;align-items:center;gap:9px;font-size:16px;padding:7px 12px;border-bottom:1px solid var(--l)}.lh img{width:22px;height:22px}.van .lh{border:0;font-size:18px;padding-bottom:0}
+.pj{display:flex;gap:12px;padding:8px 12px 0}.pj>div{flex:1;min-width:0}.pj img{width:52px;height:52px;border-radius:7px;flex:none}.dark .pj img.hi{background:linear-gradient(#f2f2f2,#c9d3d9)}
+.bar{height:26px;border-radius:5px;background:var(--tr);overflow:hidden;margin-top:5px}.van .bar{border-radius:0}.bar i{display:block;height:100%}.pt{display:flex;justify-content:space-between;gap:10px}.pt span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bu{padding:14px 12px;touch-action:none;position:relative}.bu>div{position:relative;height:28px;background:var(--tr)}.bu i{display:block;height:100%}.bu b{position:absolute;top:0;left:0;right:0;bottom:0;display:flex;align-items:center;justify-content:center;color:#fff;text-shadow:1px 1px 0 #000a}.bu u{position:absolute;width:11px;height:11px;border:solid var(--s);border-width:0 2px 2px 0;margin-left:-6px}.bu u.a{top:-10px;transform:rotate(45deg) scale(.8)}.bu u.z{bottom:-10px;transform:rotate(225deg) scale(.8)}
+.van .bu{padding:8px 12px 12px}.van .bu>div{height:22px;border:1px solid #bbb}.van .bu em{position:absolute;top:-5px;width:18px;height:30px;background:#f4f4f4;border:1px solid #aaa;margin-left:-9px}.vb{padding:6px 12px 0}
+.bk{padding:7px 12px 10px;border-top:1px solid var(--l)}.bk .ch{height:52px;margin-top:6px}.ln{position:absolute;left:0;right:0;height:1px}.why{min-height:52px;margin-top:6px;font-size:13px;line-height:1.35}.qm{display:inline-block;width:17px;height:17px;border-radius:9px;border:1px solid var(--s);text-align:center;font-size:12px;line-height:15px;margin-left:6px;color:var(--s)}
+.tr{padding:9px 12px;font-size:16px}.pg{padding:9px 12px}.pg div{display:flex;justify-content:space-between;padding:6px 0;border-top:1px solid var(--l)}.pg p{font-size:16px;padding-bottom:7px}
+.no{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;color:#c1cedf;text-align:center}.no p{font-size:22px;font-weight:500}
+#f{display:flex;gap:9px;align-items:center;height:38px;color:#c1cedf;font-size:13px;flex:none}#f i{width:8px;height:8px;border-radius:8px}#f span{margin-right:auto}#f a{padding:10px 12px;margin-right:-8px}
+</style></head><body class="dark"><div id="m" class="one"><div id="s"></div><div id="r"></div></div><div id="f"><i id="dot"></i><span id="st"></span><a data-open="achievements">Achievements</a><a data-open="settings">Settings</a></div>
+<script>
+'use strict';
+var B = window.InfoBridge, D = null, waiting = false, held = false, drag = null, help = false, $ = function (i) { return document.getElementById(i); };
+function esc(t) { return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
+function pic(u, cls) { return u && /^(\/game\/|data:image\/)/.test(u) ? '<img class="' + cls + '" src="' + esc(u) + '">' : ''; }
+function pc(v, max) { return Math.max(0, Math.min(100, v / max * 100 || 0)).toFixed(1) + '%'; }
+function bars(a, b, max, cls, extra) { return '<div class="ch ' + cls + '">' + a.map(function (v, i) { return '<i style="--h:' + pc(v, max) + ';--u:' + pc(b ? b[i] || 0 : 0, max) + '">' + (b ? '<s></s>' : '') + '</i>'; }).join('') + (extra || '') + '</div>'; }
+function peak(a) { return Math.max.apply(null, a.concat(1)); }
+function sale(g) {
+  return '<div class="c" data-card="' + esc(g.id) + '"><div class="hd">' + (g.score != null ? '<div class="sc" style="background:conic-gradient(#ed1c24,#f7941d ' + g.score * 36 + 'deg,var(--ring) 0)"><span>' + esc(g.score) + '</span></div>' : pic(g.icon, 'ci')) +
+    '<div class="n">' + esc(g.name) + '<small>' + esc(g.about) + '</small></div><span class="k">' + (g.rank > 0 ? 'Rank: ' + esc(g.rank) : '') + '</span>' + (g.report ? '<div class="bt' + (g.report < 0 ? ' off' : '') + '" data-report="' + esc(g.id) + '">Report</div>' : '') + '</div><div class="m">' +
+    bars(g.sales, g.upkeep, peak(g.sales), g.console ? 'x' : '') + '<div class="q">' + g.stats.map(function (s) { return '<div><span>' + esc(s[0]) + ':</span><b class="' + esc(s[2]) + '">' + esc(s[1]) + '</b></div>'; }).join('') + '</div></div></div>';
+}
+function lab(k, l, van) {
+  var v = drag && drag.lab === k ? drag.value : l.budget, c = k === 'hw' ? '--hw' : '--rn', p = l.project;
+  return '<div class="c"><div class="lh">' + pic(l.icon, '') + (k === 'hw' ? 'Hardware Lab' : 'R&amp;D Lab') + '</div>' +
+    (p ? '<div class="pj">' + pic(p.icon, k === 'hw' ? 'hi' : '') + '<div><div class="pt"><span>' + esc(p.name) + '</span><b>' + esc(p.points) + '</b></div><div class="bar"><i style="width:' + pc(p.progress, 1) + ';background:var(' + c + ')"></i></div></div></div>' : '') +
+    (van ? '<div class="pt vb"><span>Budget</span><span>' + esc(l.cost) + ' per month</span></div>' : '') +
+    '<div class="bu" data-lab="' + k + '"><div><i style="width:' + v + '%;background:var(' + c + ')"></i>' + (van ? '<em style="left:' + v + '%"></em>' : '<b>' + esc(l.cost) + ' per month</b><u class="a" style="left:' + v + '%"></u><u class="z" style="left:' + v + '%"></u>') + '</div></div>' +
+    (l.repairs || []).map(function (r) {
+      var max = Math.max(99, peak(r.log)), at = function (n) { return 'bottom:' + pc(n, max); };
+      return '<div class="bk" data-help><div class="pt"><span>Backlog: <b>' + esc(r.points) + '</b><span class="qm">?</span></span><span>' + (l.repairs.length > 1 || van ? esc(r.name) + ': ' : 'Status: ') + '<b class="' + (r.mood === 'Bad' ? 'rt' : r.mood === 'Okay' ? 'yt' : 'gt') + '">' + esc(r.mood) + '</b></span></div>' +
+        (help ? '<div class="why">Broken consoles waiting for repair. The lab fixes these before working on its project. Above the top line, owners get unhappy and sales can drop. A bigger budget helps.</div>'
+          : bars(r.log, r.fixed, max, 'rr', '<div class="ln" style="' + at(99) + ';margin-bottom:-1px;background:var(--l1)"></div><div class="ln" style="' + at(66) + ';background:var(--l2)"></div>')) + '</div>';
+    }).join('') + '</div>';
+}
+function put(e, h) { if (e.shown !== h) { e.shown = h; e.innerHTML = h; } }
+function draw() {
+  if (held) { waiting = true; return; } waiting = false;
+  var d = D, van = d && d.look === 'van', n = d ? d.sales.length : 0, r = '';
+  document.body.className = d ? d.look : 'dark';
+  if (d) { if (d.trend) r += '<div class="c tr">' + esc(d.trend) + '</div>'; if (d.hw) r += lab('hw', d.hw, van); if (d.rnd) r += lab('rnd', d.rnd, van);
+    if (!d.hw && !d.rnd && d.past.length) r += '<div class="c pg"><p>Past games</p>' + d.past.map(function (g) { return '<div><span>' + esc(g[0]) + '</span><b>' + esc(g[1]) + '</b></div>'; }).join('') + '</div>'; }
+  $('m').className = r ? '' : 'one'; $('s').className = n && n < 3 ? 'big' : ''; $('s').style.gridAutoRows = n > 4 ? '126px' : n === 1 ? 'min(100%,400px)' : n ? 'calc((100% - ' + (n - 1) * 10 + 'px) / ' + n + ')' : '100%';
+  put($('s'), n ? d.sales.map(sale).join('') : '<div class="no"><p>' + (d ? d.past.length ? 'Nothing on sale' : 'Nothing on sale yet' : 'No company open') + '</p>' + (d ? 'Sales will appear here when you release a game.' : 'Start or load a game on the other screen.') + '</div>'); put($('r'), r);
+}
+window.show = function (t) { D = JSON.parse(t); if (D && drag && !held) { drag = null; } draw(); };
+window.steam = function (color, t) { $('dot').style.background = color; $('dot').style.display = t ? '' : 'none'; $('st').textContent = t; };
+function slide(e) { var b = drag.el.firstElementChild, q = b.getBoundingClientRect(), v = Math.round(Math.max(0, Math.min(1, (e.clientX - q.left) / q.width)) * 100); if (v === drag.value) return; drag.value = v; b.querySelector('i').style.width = v + '%'; [].forEach.call(b.querySelectorAll('u,em'), function (x) { x.style.left = v + '%'; }); if (Date.now() - drag.at > 120) { drag.at = Date.now(); B.budget(drag.lab, v); } }
+document.addEventListener('error', function (e) { if (e.target.tagName === 'IMG') e.target.style.visibility = 'hidden'; }, true); // a picture a mod left out
+document.addEventListener('pointerdown', function (e) { held = true; var b = e.target.closest('[data-lab]'); if (b) { drag = { lab: b.dataset.lab, el: b, value: -1, at: 0 }; b.setPointerCapture(e.pointerId); slide(e); } });
+document.addEventListener('pointermove', function (e) { if (held && drag) slide(e); });
+function up() { if (held && drag && drag.value >= 0) B.budget(drag.lab, drag.value); held = false; setTimeout(function () { if (waiting && !held) draw(); }, 60); } // after the click, which needs its element to still be there
+document.addEventListener('pointerup', up); document.addEventListener('pointercancel', up);
+document.addEventListener('click', function (e) {
+  var a = e.target.closest('[data-open],[data-report],[data-card],[data-help]'); if (!a) return;
+  if (a.dataset.open) B.open(a.dataset.open); else if (a.dataset.report) B.report(a.dataset.report); else if (a.dataset.card) B.card(a.dataset.card); else { help = !help; held = false; draw(); }
+});
+B.ready();
+</script></body></html>

@@ -19,20 +19,21 @@ public class MainActivity extends Screen implements DisplayManager.DisplayListen
     private Store store; private LinearLayout list; private ScrollView scroll; private TextView status; private boolean busy; private Updater.Release update; private SteamAccount account; private Thread worker; private SharedPreferences settings;
     private int page = HOME, drawn = -1; private Achievements.State achieved; private final Handler ui = new Handler(Looper.getMainLooper());
     private final View[] dots = new View[5]; private final TextView[] says = new TextView[5]; private boolean gameWasOn, pending; // the Steam panel
+    private FrameLayout root; private Info info; private boolean started, infoBroke;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b); store = new Store(this); account = new SteamAccount(this); settings = getSharedPreferences("settings", MODE_PRIVATE);
         scroll = new ScrollView(this); scroll.setFitsSystemWindows(true); scroll.setClipToPadding(false);
-        list = column(); list.setPadding(dp(28), dp(20), dp(28), dp(20)); scroll.addView(list); setContentView(scroll); draw();
+        list = column(); list.setPadding(dp(28), dp(20), dp(28), dp(20)); scroll.addView(list); root = new FrameLayout(this); root.addView(scroll); setContentView(root); draw();
         new Thread(() -> { try { Updater.Release r = Updater.check(this); if (r != null) runOnUiThread(() -> { update = r; if (!isDestroyed()) draw(); }); } catch (Exception e) { store.log("update check: " + e); } }).start(); // offline is fine, just skip it
         getSystemService(DisplayManager.class).registerDisplayListener(this, null);
     }
-    @Override protected void onDestroy() { getSystemService(DisplayManager.class).unregisterDisplayListener(this); super.onDestroy(); }
-    @Override protected void onStart() { super.onStart(); tick.run(); }
-    @Override protected void onStop() { super.onStop(); ui.removeCallbacks(tick); }
+    @Override protected void onDestroy() { getSystemService(DisplayManager.class).unregisterDisplayListener(this); hideInfo(); super.onDestroy(); }
+    @Override protected void onStart() { super.onStart(); started = true; showInfo(); tick.run(); }
+    @Override protected void onStop() { super.onStop(); started = false; hideInfo(); ui.removeCallbacks(tick); }
     @Override protected void onResume() { super.onResume(); upload(); }
     @Override public void onConfigurationChanged(android.content.res.Configuration c) { super.onConfigurationChanged(c); draw(); }
-    @Override public void onBackPressed() { if (busy || page == HOME) super.onBackPressed(); else go(page == CONTROLS || page == ABOUT ? SETTINGS : HOME); }
+    @Override public void onBackPressed() { if (info != null) return; if (busy || page == HOME) super.onBackPressed(); else go(page == CONTROLS || page == ABOUT ? SETTINGS : HOME); }
     @Override public void onDisplayAdded(int i) { draw(); }
     @Override public void onDisplayRemoved(int i) { draw(); }
     @Override public void onDisplayChanged(int i) { }
@@ -46,9 +47,30 @@ public class MainActivity extends Screen implements DisplayManager.DisplayListen
     /** Keeps the Steam panel current, and notices when the game on the other screen starts or ends. */
     private final Runnable tick = new Runnable() { @Override public void run() {
         ui.removeCallbacks(this); ui.postDelayed(this, 2000); if (busy) return;
-        if (playing() != gameWasOn) { draw(); if (!gameWasOn) upload(); } else if (page == HOME) refresh();
+        if (!playing()) infoBroke = false; if (playing() != gameWasOn) { draw(); if (!gameWasOn) upload(); } else if (page == HOME) refresh();
         if (page == HOME && account.saved()) new Thread(() -> { boolean p = cloud(store).pending(); runOnUiThread(() -> pending = p); }).start();
     } };
+
+    // ---- game info on the free screen ----
+    static boolean infoWanted(Context c) { return c.getSharedPreferences("settings", MODE_PRIVATE).getBoolean("other", false); }
+    private boolean twoScreens() { return displays().size() > 1; }
+    /** Covers the start screen with the game's panels while the game is on another screen. */
+    private void showInfo() {
+        if (!started || busy || infoBroke || page != HOME || !playing() || !infoWanted(this) || GameActivity.current.getWindowManager().getDefaultDisplay().getDisplayId() == getWindowManager().getDefaultDisplay().getDisplayId()) { hideInfo(); return; }
+        if (info == null) { info = new Info(this, store); root.addView(info, new FrameLayout.LayoutParams(-1, -1)); scroll.setVisibility(View.GONE); fullScreen(true); }
+        Info.on = true; refresh();
+    }
+    private void hideInfo() { if (info == null) return; root.removeView(info); info.close(); info = null; scroll.setVisibility(View.VISIBLE); fullScreen(false); }
+    void infoGone() { store.log("info screen stopped"); infoBroke = true; hideInfo(); }
+    private void fullScreen(boolean on) { getWindow().getDecorView().setSystemUiVisibility(on ? View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION : 0); }
+    @Override public void onWindowFocusChanged(boolean f) { super.onWindowFocusChanged(f); if (f && info != null) fullScreen(true); }
+    void openFromInfo(String to) { if (busy) return; if (to.equals("settings")) go(SETTINGS); else if (to.equals("achievements")) achievements(false); }
+    /** Touching this screen makes Android send it the controller, so pass that on: the controller always plays the game. */
+    @Override public boolean dispatchKeyEvent(KeyEvent e) {
+        boolean pad = KeyEvent.isGamepadButton(e.getKeyCode()) || (e.isFromSource(InputDevice.SOURCE_GAMEPAD) || e.isFromSource(InputDevice.SOURCE_JOYSTICK)) && e.getKeyCode() >= KeyEvent.KEYCODE_DPAD_UP && e.getKeyCode() <= KeyEvent.KEYCODE_DPAD_RIGHT;
+        return info != null && playing() && pad ? GameActivity.current.dispatchKeyEvent(e) : super.dispatchKeyEvent(e);
+    }
+    @Override public boolean dispatchGenericMotionEvent(MotionEvent e) { return info != null && playing() && e.isFromSource(InputDevice.SOURCE_JOYSTICK) ? GameActivity.current.dispatchGenericMotionEvent(e) : super.dispatchGenericMotionEvent(e); }
 
     /** Nothing else can start while a job is running. */
     @Override LinearLayout tile(String t, String note, boolean main, Runnable r) { return super.tile(t, note, main, () -> { if (!busy) r.run(); }); }
@@ -65,7 +87,7 @@ public class MainActivity extends Screen implements DisplayManager.DisplayListen
         View f = list.findFocus(); Object at = f == null ? null : f.getTag(); int y = drawn == page ? scroll.getScrollY() : 0; CharSequence said = status != null && drawn == page ? status.getText() : "";
         list.removeAllViews(); java.util.Arrays.fill(says, null); gameWasOn = playing(); if (page == ACHIEVEMENTS && achieved == null) page = HOME;
         switch (page) { case SETTINGS: header("Settings"); settings(); break; case ACHIEVEMENTS: header(achieved.unlocked() + " of " + achieved.items.size() + " achievements"); achievements(); break; case CONTROLS: header("Controls"); controls(); break; case ABOUT: header("About and credits"); about(); break; default: home(); }
-        drawn = page; tell(said.toString()); scroll.post(() -> scroll.scrollTo(0, y)); View v = at == null ? null : list.findViewWithTag(at); if (v == null) v = list.findViewWithTag("first"); if (v != null) v.requestFocus();
+        drawn = page; showInfo(); tell(said.toString()); scroll.post(() -> scroll.scrollTo(0, y)); View v = at == null ? null : list.findViewWithTag(at); if (v == null) v = list.findViewWithTag("first"); if (v != null) v.requestFocus();
     }
     private void header(String t) {
         LinearLayout l = line(); Button b = button("Back", () -> { if (!busy) onBackPressed(); }); b.setTag("first"); l.addView(b); TextView v = bold(t, 22, TEXT); v.setPadding(dp(16), 0, 0, 0); l.addView(v); list.addView(l, wide()); message();
@@ -115,7 +137,8 @@ public class MainActivity extends Screen implements DisplayManager.DisplayListen
         else if (state == PlayTime.COUNTING) line(1, GREEN, "Counting now, " + time(t.seconds()) + " so far"); else if (state == PlayTime.ELSEWHERE) line(1, ORANGE, "Paused, playing on another device"); else line(1, ORANGE, state == PlayTime.STOPPED ? "Couldn't sign in to Steam" : "Connecting to Steam…");
         if (!hours || !visibleOn(this)) line(2, 0, "Off"); else if (!on) line(2, GREEN, "Shown when you play"); else if (state == PlayTime.COUNTING && t.shown.endsWith("game " + Steam.GAME) && !t.shown.startsWith("Offline")) line(2, GREEN, "Friends can see you're playing"); else line(2, ORANGE, "Not confirmed by Steam yet");
         if (!cloudOn(this)) line(3, 0, "Sync is off"); else if (on) line(3, ORANGE, "Will sync when you exit"); else if (pending) line(3, ORANGE, "Changes not uploaded yet"); else line(3, at == 0 ? 0 : GREEN, at == 0 ? "Not synced yet" : "Synced " + ago(System.currentTimeMillis() - at));
-        int wait = g == null ? 0 : g.session.waiting(), got = g == null ? 0 : g.session.unlocked(); line(4, wait > 0 ? ORANGE : GREEN, wait > 0 ? wait + " waiting to send" : on && got > 0 ? got + " unlocked this session" : "Sent as you earn them");
+        int wait = g == null ? 0 : g.session.waiting(), got = g == null ? 0 : g.session.unlocked(); if (info != null) { if (!account.saved()) info.steam(ORANGE, ""); else if (wait > 0) info.steam(ORANGE, wait + (wait == 1 ? " achievement" : " achievements") + " waiting to send"); else if (!hours) info.steam(0x8A9398, "Play time is off"); else if (state == PlayTime.COUNTING) info.steam(0x57D68D, "Steam is counting, " + time(t.seconds()) + " so far"); else info.steam(ORANGE, state == PlayTime.ELSEWHERE ? "Steam paused, playing on another device" : state == PlayTime.STOPPED ? "Couldn't sign in to Steam" : "Connecting to Steam…"); }
+        line(4, wait > 0 ? ORANGE : GREEN, wait > 0 ? wait + " waiting to send" : on && got > 0 ? got + " unlocked this session" : "Sent as you earn them");
     }
     static String time(long s) { long m = s / 60; return m < 1 ? "under a minute" : m < 60 ? m + " min" : m / 60 + " h " + m % 60 + " min"; }
     static String ago(long ms) { long m = ms / 60000; return m < 1 ? "just now" : m < 60 ? m + " min ago" : m < 1440 ? m / 60 + " h ago" : m < 2880 ? "yesterday" : m / 1440 + " days ago"; }
@@ -132,13 +155,13 @@ public class MainActivity extends Screen implements DisplayManager.DisplayListen
             item(a, "Sign out", "", null, () -> { account.forget(); settings.edit().remove("ach_have").remove("ach_all").remove("synced_at").remove("last_play").apply(); achieved = null; draw(); tell("Signed out. To also remove this device from your account, open Steam Guard in the Steam app and check Authorized Devices."); });
         } else item(a, "Sign in", "For saves, mods, play time and achievements", null, () -> run(false, () -> { say("Connecting to Steam…"); try (Steam s = Steam.connect()) { signIn(s, "Cancel"); } return "Signed in to Steam."; }));
         if (ready) { group(a, "Saves"); item(a, "Back up saves", "", null, () -> pick(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/zip").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE, "tycoon-saves.zip"), SAVES_OUT)); item(a, "Import saves", "A backup, or your PC's .localstorage file", null, () -> open(SAVES_IN)); }
-        group(b, "Game"); item(b, ready ? "Update game from Steam" : "Download from Steam", "", null, this::steam); item(b, "Import game from a zip", "", null, () -> open(ZIP)); item(b, "Import game from a folder", "", null, this::folder); if (ready) item(b, "Add a mod from a zip", "", null, () -> open(MOD));
+        group(b, "Game"); if (ready && twoScreens()) item(b, "Game info on the other screen", "Sales and labs move off the game screen", infoWanted(this), () -> flip("other", infoWanted(this), "While you play, sales and labs show on the screen the game isn't using.", "Sales and labs stay on the game screen.")); item(b, ready ? "Update game from Steam" : "Download from Steam", "", null, this::steam); item(b, "Import game from a zip", "", null, () -> open(ZIP)); item(b, "Import game from a folder", "", null, this::folder); if (ready) item(b, "Add a mod from a zip", "", null, () -> open(MOD));
         group(b, "App"); if (update != null) item(b, "Update to " + update.version, "", null, this::update); else { LinearLayout l = row("Check for updates", "", null, "You have " + Updater.current(this), () -> { if (!busy) run(false, () -> { update = Updater.check(this); return update == null ? "You have the latest version." : "Version " + update.version + " is available."; }); }); b.addView(l, wide()); b.addView(rule()); }
         item(b, "Controls", "", null, () -> go(CONTROLS)); item(b, "Save diagnostic log", "", null, () -> pick(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("text/plain").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE, "tycoon-log.txt"), LOG)); item(b, "About and credits", "", null, () -> go(ABOUT));
     }
     private void group(LinearLayout to, String t) { TextView v = bold(t, 14, ORANGE); v.setPadding(dp(10), dp(16), 0, dp(4)); to.addView(v); }
     private void item(LinearLayout to, String t, String note, Boolean on, Runnable r) { to.addView(row(t, note, on, "", () -> { if (!busy) r.run(); }), wide()); to.addView(rule()); }
-    private void flip(String key, boolean was, String on, String off) { settings.edit().putBoolean(key, !was).apply(); draw(); tell((was ? off : on) + (playing() && !key.equals("cloud") ? " This starts the next time you open the game." : "")); }
+    private void flip(String key, boolean was, String on, String off) { settings.edit().putBoolean(key, !was).apply(); draw(); tell((was ? off : on) + (playing() && !key.equals("cloud") && !key.equals("other") ? " This starts the next time you open the game." : "")); }
 
     private void achievements() {
         ProgressBar p = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal); p.setMax(achieved.items.size()); p.setProgress(achieved.unlocked()); p.setProgressTintList(android.content.res.ColorStateList.valueOf(GREEN)); p.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(0xFFBFB2A3)); p.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO); list.addView(p, gap(8));
@@ -268,10 +291,10 @@ public class MainActivity extends Screen implements DisplayManager.DisplayListen
     private void run(boolean stopGame, Job j) { run(stopGame, j, null); }
     private void run(boolean stopGame, Job j, Runnable after) {
         if (stopGame && GameActivity.current != null) GameActivity.current.finishAndRemoveTask(); // it would write old data back
-        busy = true; tell("Working…"); getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        hideInfo(); busy = true; tell("Working…"); getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         worker = new Thread(() -> {
             String m; try { m = j.run(); } catch (Exception e) { if (Thread.currentThread().isInterrupted()) m = "Stopped."; else { store.log("job failed " + android.util.Log.getStackTraceString(e)); m = "Didn't work: " + e.getMessage(); } }
-            String msg = m; runOnUiThread(() -> { busy = false; if (isDestroyed()) return; getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); draw(); tell(msg); if (after != null) after.run(); });
+            String msg = m; runOnUiThread(() -> { busy = false; if (isDestroyed()) return; getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); draw(); tell(msg); if (info != null && !msg.isEmpty()) Toast.makeText(this, msg, Toast.LENGTH_LONG).show(); if (after != null) after.run(); });
         }); worker.start();
     }
 }

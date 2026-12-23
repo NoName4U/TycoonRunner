@@ -74,7 +74,7 @@ public class GameActivity extends Activity implements Choreographer.FrameCallbac
     @Override protected void onStart() { super.onStart(); onScreen = true; if (web != null) { countTime(); web.resumeTimers(); web.onResume(); } }
     @Override protected void onDestroy() { if (current == this) current = null; if (web != null) { ((ViewGroup) web.getParent()).removeView(web); web.resumeTimers(); web.destroy(); web = null; } super.onDestroy(); }
     @Override public void onBackPressed() { js("__back()"); }
-    private void js(String s) { if (web != null) web.evaluateJavascript(s, null); }
+    void js(String s) { if (web != null) web.evaluateJavascript(s, null); }
 
     // ---- content ----
     /** Closes the routes blockNetworkLoads doesn't cover: WebSocket and WebRTC. */
@@ -97,9 +97,9 @@ public class GameActivity extends Activity implements Choreographer.FrameCallbac
         @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { if (HOST.equals(r.getUrl().getHost())) return false; if (r.isForMainFrame()) external(r.getUrl().toString()); return true; }
         @Override public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) { store.log("renderer gone, crashed=" + d.didCrash()); Toast.makeText(GameActivity.this, (d.didCrash() ? "Android's WebView crashed" : "Android closed the game to free memory") + ". Your last save is safe.", Toast.LENGTH_LONG).show(); finishAndRemoveTask(); return true; }
     }
-    private static InputStream text(String s) { return new ByteArrayInputStream(s.getBytes(StandardCharsets.UTF_8)); }
-    private static WebResourceResponse reply(String type, InputStream in) { return new WebResourceResponse(type, type.startsWith("text/") ? "utf-8" : null, 200, "OK", HEADERS, in); }
-    private static String type(String n) {
+    static InputStream text(String s) { return new ByteArrayInputStream(s.getBytes(StandardCharsets.UTF_8)); }
+    static WebResourceResponse reply(String type, InputStream in) { return new WebResourceResponse(type, type.startsWith("text/") ? "utf-8" : null, 200, "OK", HEADERS, in); }
+    static String type(String n) {
         switch (n.substring(n.lastIndexOf('.') + 1)) {
             case "html": return "text/html"; case "js": return "text/javascript"; case "css": return "text/css"; case "json": return "application/json"; case "png": return "image/png";
             case "jpg": case "jpeg": return "image/jpeg"; case "gif": return "image/gif"; case "svg": return "image/svg+xml"; case "ogg": return "audio/ogg"; case "mp3": return "audio/mpeg"; case "wav": return "audio/wav";
@@ -123,6 +123,9 @@ public class GameActivity extends Activity implements Choreographer.FrameCallbac
         @JavascriptInterface public void openUrl(String u) { runOnUiThread(() -> external(u)); }
         /** The page hears back through __achieved once Steam has it. */
         @JavascriptInterface public void achieve(String id) { if (id != null && id.matches("[A-Za-z0-9_]{1,64}")) session.add(id); }
+        /** Whether the other screen is showing the sales and lab panels. */
+        @JavascriptInterface public boolean infoOn() { return Info.on; }
+        @JavascriptInterface public void info(String json) { Info.receive(json); }
         @JavascriptInterface public void quit() {
             boolean upload = MainActivity.cloudOn(GameActivity.this) && new SteamAccount(GameActivity.this).saved() && MainActivity.cloud(store).pending();
             runOnUiThread(() -> { leaving = true; if (upload) startActivity(new Intent(GameActivity.this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); finishAndRemoveTask(); });
