@@ -12,7 +12,7 @@ padding:12px 14px 0;display:flex;flex-direction:column;color:var(--t);font:14px/
 .hd{display:flex;align-items:center;gap:10px}.n{font-weight:500;font-size:16px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}.van .n{font-weight:400}.n small{display:block;font-weight:400;font-size:13px;color:var(--s);overflow:hidden;text-overflow:ellipsis}.k{margin-left:auto;white-space:nowrap}
 .sc{width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex:none;position:relative;font-size:14px;font-weight:500}.sc:before{content:"";position:absolute;top:4px;left:4px;right:4px;bottom:4px;border-radius:50%;background:var(--c)}.sc span{position:relative}.ci{width:38px;height:36px;flex:none;object-fit:contain}.van .sc{background:none!important;border:2px solid #a4a4a4}.van .sc:before{display:none}
 .bt{background:var(--hw);color:#fff;font-weight:500;border-radius:5px;padding:9px 13px;margin:-3px 0;font-size:13px;text-shadow:1px 1px 0 #0006}.bt.off{opacity:.4}
-.m{display:grid;grid-template-columns:1fr 250px;gap:14px;align-items:end;margin-top:5px;flex:1;min-height:0}.ch{display:flex;align-items:flex-end;gap:1px;height:100%;max-height:100%;position:relative;overflow:hidden}.ch i{flex:1;height:100%;position:relative}.ch i:before,.ch i s{content:"";position:absolute;left:0;right:0;bottom:0;height:var(--h);background:var(--g)}.ch i s{height:var(--u);background:var(--rd)}.x i:before{background:var(--co)}.rr i:before{background:var(--rd)}.rr i s{background:var(--rp)}
+.m{display:grid;grid-template-columns:1fr 250px;gap:14px;align-items:end;margin-top:5px;flex:1;min-height:0}.ch{display:flex;align-items:flex-end;gap:1px;height:100%;max-height:100%;position:relative;overflow:hidden}.ch i{flex:1;height:100%;position:relative}.ch i:before,.ch i s{content:"";position:absolute;left:0;right:0;bottom:0;height:var(--h);background:var(--g)}.ch i s{height:var(--u);background:var(--rd)}.x i:before{background:var(--co)}.rr i:before{background:var(--rd)}.rr i s{background:var(--rp)}.ch .un:before{z-index:1}.ch .gh:before{display:none}.mp>span{display:block}.mp svg{width:100%;height:auto;display:block}.ut{--g:#56d856;--co:#00bfff;--rp:#56d856;--rd:#f00;--hw:deepskyblue;--rn:orange}.dark.ut{--t:#dcdee0;--o:1px solid #4e5156}.dark.ut .pj img{background:linear-gradient(#f2f2f2,#c9d3d9)}#s .c{min-height:0}
 .q{display:grid;grid-template-columns:1fr 1fr;gap:1px 14px;font-size:13px}.q div{display:flex;justify-content:space-between}b{font-weight:500}.gt{color:var(--gt)}.rt{color:var(--rt)}.yt{color:var(--yt)}
 .big .m{display:flex;flex-direction:column;align-items:stretch;gap:12px;padding-bottom:4px}.big .ch{flex:1;min-height:0;height:auto;margin-top:6px}.big .ch i{max-width:56px}.big .q{grid-template-columns:1fr 1fr 1fr;gap:4px 28px;font-size:15px}.big .n{font-size:19px}
 .lh{display:flex;align-items:center;gap:9px;font-size:16px;padding:7px 12px;border-bottom:1px solid var(--l)}.lh img{width:22px;height:22px}.van .lh{border:0;font-size:18px;padding-bottom:0}
@@ -27,41 +27,94 @@ padding:12px 14px 0;display:flex;flex-direction:column;color:var(--t);font:14px/
 </style></head><body class="dark"><div id="m" class="one"><div id="s"></div><div id="r"></div></div><div id="f"><i id="dot"></i><span id="st"></span><a data-open="achievements">Achievements</a><a data-open="settings">Settings</a></div>
 <script>
 'use strict';
-var B = window.InfoBridge, D = null, waiting = false, held = false, drag = null, help = false, $ = function (i) { return document.getElementById(i); };
+var B = window.InfoBridge, D = null, waiting = false, held = false, drag = null, help = false, K = {}, live = {}, rate = 0, at = 0, busy = false, leaving = null, pj = {}, $ = function (i) { return document.getElementById(i); };
 function esc(t) { return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
 function pic(u, cls) { return u && /^(\/game\/|data:image\/)/.test(u) ? '<img class="' + cls + '" src="' + esc(u) + '">' : ''; }
 function pc(v, max) { return Math.max(0, Math.min(100, v / max * 100 || 0)).toFixed(1) + '%'; }
-function bars(a, b, max, cls, extra) { return '<div class="ch ' + cls + '">' + a.map(function (v, i) { return '<i style="--h:' + pc(v, max) + ';--u:' + pc(b ? b[i] || 0 : 0, max) + '">' + (b ? '<s></s>' : '') + '</i>'; }).join('') + (extra || '') + '</div>'; }
+/** The bars get their size from paint(). */
+function bars(id, a, b, max, cls, extra) {
+  var k = K[id], n = a.length; a = a.slice(); b = b && b.slice();
+  if (!k) k = K[id] = { a: a, b: b, max: max, from: null }; else { if (k.a.length !== n || k.a.join() !== a.join()) k.from = { max: k.max, ghost: k.a.length === n }; k.a = a; k.b = b; k.max = max; }
+  var g = '<i class="gh"></i>', i = a.map(function (v, i) { return '<i' + (b && b[i] > v ? ' class="un"' : '') + '>' + (b ? '<s></s>' : '') + '</i>'; }).join('');
+  return '<div class="ch ' + cls + '" data-ch="' + esc(id) + '">' + g + i + (extra || '') + '</div>';
+}
 function peak(a) { return Math.max.apply(null, a.concat(1)); }
+/** A mod's own panel, as the game screen has it. Only styles, plain text and simple drawings come through. */
+function panel(d, id) { var p = (d.panels || []).filter(function (p) { return p.id === id; })[0]; return p ? '<div class="c mp" data-panel="' + id + '">' + part(p.root) + '</div>' : ''; }
+function part(e) {
+  if (typeof e === 'string') return esc(e); var k = e.kids.map(part).join(''), t = e.tap ? ' data-tap="' + +e.n + '"' : '';
+  if (e.svg) return /^(svg|g|line|polyline|polygon|path|circle|ellipse|rect|text|tspan)$/.test(e.svg) ? '<' + e.svg + t + Object.keys(e.at).map(function (a) { return ' ' + a + '="' + esc(e.at[a]) + '"'; }).join('') + '>' + k + '</' + e.svg + '>' : '';
+  if (e.img !== undefined) return e.img && /^(\/game\/|data:image\/)/.test(e.img) ? '<img src="' + esc(e.img) + '" style="' + esc(e.css) + '">' : '';
+  return '<span' + t + ' style="' + esc(e.css) + '">' + (k || (/height:/.test(e.css) ? '' : '<br>')) + '</span>';
+}
 function sale(g) {
   return '<div class="c" data-card="' + esc(g.id) + '"><div class="hd">' + (g.score != null ? '<div class="sc" style="background:conic-gradient(#ed1c24,#f7941d ' + g.score * 36 + 'deg,var(--ring) 0)"><span>' + esc(g.score) + '</span></div>' : pic(g.icon, 'ci')) +
     '<div class="n">' + esc(g.name) + '<small>' + esc(g.about) + '</small></div><span class="k">' + (g.rank > 0 ? 'Rank: ' + esc(g.rank) : '') + '</span>' + (g.report ? '<div class="bt' + (g.report < 0 ? ' off' : '') + '" data-report="' + esc(g.id) + '">Report</div>' : '') + '</div><div class="m">' +
-    bars(g.sales, g.upkeep, peak(g.sales), g.console ? 'x' : '') + '<div class="q">' + g.stats.map(function (s) { return '<div><span>' + esc(s[0]) + ':</span><b class="' + esc(s[2]) + '">' + esc(s[1]) + '</b></div>'; }).join('') + '</div></div></div>';
+    bars(g.id, g.sales, g.upkeep, peak(g.sales), g.console ? 'x' : '') + '<div class="q">' + g.stats.map(function (s, i) { return '<div><span>' + esc(s[0]) + ':</span><b' + (i ? '' : ' data-un="' + esc(g.id) + '"') + ' class="' + esc(s[2]) + '">' + esc(s[1]) + '</b></div>'; }).join('') + '</div></div></div>';
 }
 function lab(k, l, van) {
   var v = drag && drag.lab === k ? drag.value : l.budget, c = k === 'hw' ? '--hw' : '--rn', p = l.project;
   return '<div class="c"><div class="lh">' + pic(l.icon, '') + (k === 'hw' ? 'Hardware Lab' : 'R&amp;D Lab') + '</div>' +
-    (p ? '<div class="pj">' + pic(p.icon, k === 'hw' ? 'hi' : '') + '<div><div class="pt"><span>' + esc(p.name) + '</span><b>' + esc(p.points) + '</b></div><div class="bar"><i style="width:' + pc(p.progress, 1) + ';background:var(' + c + ')"></i></div></div></div>' : '') +
+    (p ? '<div class="pj">' + pic(p.icon, k === 'hw' ? 'hi' : '') + '<div><div class="pt"><span>' + esc(p.name) + '</span><b>' + esc(p.points) + '</b></div><div class="bar"><i data-pj="' + k + '" style="width:' + pc(p.progress, 1) + ';background:var(' + c + ')"></i></div></div></div>' : '') +
     (van ? '<div class="pt vb"><span>Budget</span><span>' + esc(l.cost) + ' per month</span></div>' : '') +
     '<div class="bu" data-lab="' + k + '"><div><i style="width:' + v + '%;background:var(' + c + ')"></i>' + (van ? '<em style="left:' + v + '%"></em>' : '<b>' + esc(l.cost) + ' per month</b><u class="a" style="left:' + v + '%"></u><u class="z" style="left:' + v + '%"></u>') + '</div></div>' +
     (l.repairs || []).map(function (r) {
       var max = Math.max(99, peak(r.log)), at = function (n) { return 'bottom:' + pc(n, max); };
       return '<div class="bk" data-help><div class="pt"><span>Backlog: <b>' + esc(r.points) + '</b><span class="qm">?</span></span><span>' + (l.repairs.length > 1 || van ? esc(r.name) + ': ' : 'Status: ') + '<b class="' + (r.mood === 'Bad' ? 'rt' : r.mood === 'Okay' ? 'yt' : 'gt') + '">' + esc(r.mood) + '</b></span></div>' +
         (help ? '<div class="why">Broken consoles waiting for repair. The lab fixes these before working on its project. Above the top line, owners get unhappy and sales can drop. A bigger budget helps.</div>'
-          : bars(r.log, r.fixed, max, 'rr', '<div class="ln" style="' + at(99) + ';margin-bottom:-1px;background:var(--l1)"></div><div class="ln" style="' + at(66) + ';background:var(--l2)"></div>')) + '</div>';
+          : bars(r.id, r.log, r.fixed, max, 'rr', '<div class="ln" style="' + at(99) + ';margin-bottom:-1px;background:var(--l1)"></div><div class="ln" style="' + at(66) + ';background:var(--l2)"></div>')) + '</div>';
     }).join('') + '</div>';
 }
-function put(e, h) { if (e.shown !== h) { e.shown = h; e.innerHTML = h; } }
+function put(e, h) { if (e.shown !== h) { e.shown = h; e.innerHTML = h; return true; } }
+// The game's own movements: the new bar grows through the week while older ones make room, and the count follows it.
+// Positions come from the game, with how fast its clock runs, so a pause there is a pause here.
+function clamp(v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
+function where(l) { return Math.min(l.e, l.p + rate * (performance.now() - at)); }
+function paint(all) {
+  var more = false;
+  [].forEach.call(document.querySelectorAll('[data-ch]'), function (e) {
+    var id = e.dataset.ch, k = K[id], l = live[id]; if (!k) return;
+    var p = l ? where(l) : 0, s = l && l.w && k.from ? clamp(p / 500) : 1, g = l ? clamp((p - l.w) / (l.d - l.w)) : 1; // how far the older bars have moved over, and how much of the new one is there
+    if (l && p < l.e && rate > 0) more = true; if (!all && k.s === s && k.g === g) return;
+    var c = e.children, n = k.a.length, ghost = k.from && k.from.ghost && s < 1, scale = k.from ? (1 - s) / k.from.max + s / k.max : 1 / k.max, wide = all || k.s !== s;
+    if (wide) { c[0].style.display = ghost ? '' : 'none'; c[0].style.flexGrow = 1 - s; if (n > 1) c[n].style.flexGrow = k.from ? Math.max(.001, s) : 1; }
+    for (var i = wide ? 0 : n - 1; i < n; i++) { var grown = i === n - 1 ? g / k.max : scale; c[i + 1].style.setProperty('--h', pc(k.a[i] * grown, 1)); if (k.b) c[i + 1].style.setProperty('--u', pc((k.b[i] || 0) * (id[0] === 'm' ? scale : grown), 1)); }
+    k.s = s; k.g = g; if (s === 1) k.from = null;
+  });
+  [].forEach.call(document.querySelectorAll('[data-un]'), function (e) { var l = live[e.dataset.un]; if (!l || !l.u) return; var t = l.u[Math.floor(clamp((where(l) - 500) / 7500) * 48)]; if (e.textContent !== t) e.textContent = t; });
+  return more;
+}
+function step() { busy = false; if (leave() | paint(false)) go(); }
+function go() { if (!busy) { busy = true; requestAnimationFrame(step); } }
+function clock(b) { rate = b.rate; at = performance.now(); live = b.at; }
+window.beat = function (t) { clock(JSON.parse(t)); paint(false); go(); };
+/** A game that leaves the market folds up, as its card does in the game. */
+function leave() {
+  if (!leaving) return false; var t = clamp((performance.now() - leaving.t) / 600), e = .5 - Math.cos(t * Math.PI) / 2, s = $('s');
+  if (t === 1) { leaving = null; s.style.gridTemplateRows = ''; s.shown = null; draw(); return false; }
+  s.style.gridTemplateRows = leaving.a.map(function (h, i) { return (h + (leaving.b[i] - h) * e) + 'px'; }).join(' '); var c = s.children[leaving.i]; if (c) { c.style.opacity = 1 - e; c.style.marginBottom = leaving.i < leaving.a.length - 1 ? -10 * e + 'px' : ''; c.style.marginTop = leaving.i && leaving.i === leaving.a.length - 1 ? -10 * e + 'px' : ''; c.style.padding = 7 * (1 - e) + 'px 12px'; } return true;
+}
+function rows(n) { var h = $('s').clientHeight; return n > 4 ? 126 : n === 1 ? Math.min(h, 400) : (h - (n - 1) * 10) / n; }
+function fold(old, d) { // one game fewer: fold its card up first
+  if (!old || !d || leaving || old.sales.length - d.sales.length !== 1) return; var s = $('s'), i = old.sales.findIndex(function (g) { return !d.sales.some(function (x) { return x.id === g.id; }); }), n = d.sales.length; if (i < 0 || s.children.length !== n + 1) return;
+  leaving = { i: i, t: performance.now(), a: [].map.call(s.children, function (c) { return c.offsetHeight; }), b: old.sales.map(function (g, k) { return k === i ? 0 : rows(n); }) }; go();
+}
+function bar(k, name, v) { // the lab bars move over 0.4 seconds
+  var e = document.querySelector('[data-pj=' + k + ']'), was = pj[k]; pj[k] = e && { name: name, e: e }; if (!e || !was || was.name !== name) return; var to = pc(v, 1); if (was.w !== to && was.w != null) e.animate([{ width: was.w }, { width: to }], { duration: 400, easing: 'ease' });
+}
+function width(k) { var w = pj[k]; if (w && w.e.isConnected) w.w = pc(w.e.getBoundingClientRect().width, w.e.parentNode.getBoundingClientRect().width); }
 function draw() {
   if (held) { waiting = true; return; } waiting = false;
-  var d = D, van = d && d.look === 'van', n = d ? d.sales.length : 0, r = '';
-  document.body.className = d ? d.look : 'dark';
-  if (d) { if (d.trend) r += '<div class="c tr">' + esc(d.trend) + '</div>'; if (d.hw) r += lab('hw', d.hw, van); if (d.rnd) r += lab('rnd', d.rnd, van);
-    if (!d.hw && !d.rnd && d.past.length) r += '<div class="c pg"><p>Past games</p>' + d.past.map(function (g) { return '<div><span>' + esc(g[0]) + '</span><b>' + esc(g[1]) + '</b></div>'; }).join('') + '</div>'; }
+  if (leaving) return; var d = D, van = d && /van/.test(d.look), n = d ? d.sales.length : 0, r = '';
+  document.body.className = d ? d.look : 'dark'; var t = d && d.tint; ['--c', '--t', '--o', '--l', '--s'].forEach(function (p, i) { if (t) document.body.style.setProperty(p, [t[0], t[1], '2px solid ' + t[2], t[2], t[1]][i]); else document.body.style.removeProperty(p); });
+  if (d) { if (d.trend) r += '<div class="c tr">' + esc(d.trend) + '</div>'; r += panel(d, 'utDeskPanel'); if (d.hw) r += lab('hw', d.hw, van); if (d.rnd) r += lab('rnd', d.rnd, van);
+    if (!d.hw && !d.rnd && d.past.length) r += '<div class="c pg"><p>Past games</p>' + d.past.map(function (g) { return '<div><span>' + esc(g[0]) + '</span><b>' + esc(g[1]) + '</b></div>'; }).join('') + '</div>'; r += panel(d, 'utGameReports'); }
   $('m').className = r ? '' : 'one'; $('s').className = n && n < 3 ? 'big' : ''; $('s').style.gridAutoRows = n > 4 ? '126px' : n === 1 ? 'min(100%,400px)' : n ? 'calc((100% - ' + (n - 1) * 10 + 'px) / ' + n + ')' : '100%';
-  put($('s'), n ? d.sales.map(sale).join('') : '<div class="no"><p>' + (d ? d.past.length ? 'Nothing on sale' : 'Nothing on sale yet' : 'No company open') + '</p>' + (d ? 'Sales will appear here when you release a game.' : 'Start or load a game on the other screen.') + '</div>'); put($('r'), r);
+  put($('s'), n ? d.sales.map(sale).join('') : '<div class="no"><p>' + (d ? d.past.length ? 'Nothing on sale' : 'Nothing on sale yet' : 'No company open') + '</p>' + (d ? 'Sales will appear here when you release a game.' : 'Start or load a game on the other screen.') + '</div>');
+  width('hw'); width('rnd'); if (put($('r'), r) && d) ['hw', 'rnd'].forEach(function (k) { if (d[k]) bar(k, d[k].project && d[k].project.name, d[k].project && d[k].project.progress); });
+  paint(true); go();
 }
-window.show = function (t) { D = JSON.parse(t); if (D && drag && !held) { drag = null; } draw(); };
+window.show = function (t) { var old = D; D = JSON.parse(t); if (D && D.live) clock(D.live); if (D && drag && !held) { drag = null; } fold(old, D); draw(); };
 window.steam = function (color, t) { $('dot').style.background = color; $('dot').style.display = t ? '' : 'none'; $('st').textContent = t; };
 function slide(e) { var b = drag.el.firstElementChild, q = b.getBoundingClientRect(), v = Math.round(Math.max(0, Math.min(1, (e.clientX - q.left) / q.width)) * 100); if (v === drag.value) return; drag.value = v; b.querySelector('i').style.width = v + '%'; [].forEach.call(b.querySelectorAll('u,em'), function (x) { x.style.left = v + '%'; }); if (Date.now() - drag.at > 120) { drag.at = Date.now(); B.budget(drag.lab, v); } }
 document.addEventListener('error', function (e) { if (e.target.tagName === 'IMG') e.target.style.visibility = 'hidden'; }, true); // a picture a mod left out
@@ -70,7 +123,8 @@ document.addEventListener('pointermove', function (e) { if (held && drag) slide(
 function up() { if (held && drag && drag.value >= 0) B.budget(drag.lab, drag.value); held = false; setTimeout(function () { if (waiting && !held) draw(); }, 60); } // after the click, which needs its element to still be there
 document.addEventListener('pointerup', up); document.addEventListener('pointercancel', up);
 document.addEventListener('click', function (e) {
-  var a = e.target.closest('[data-open],[data-report],[data-card],[data-help]'); if (!a) return;
+  var a = e.target.closest('[data-tap],[data-open],[data-report],[data-card],[data-help]'); if (!a) return;
+  if (a.dataset.tap) { var p = a.closest('[data-panel]'); B.panel(p.dataset.panel, +a.dataset.tap, a.textContent.slice(0, 60)); return; }
   if (a.dataset.open) B.open(a.dataset.open); else if (a.dataset.report) B.report(a.dataset.report); else if (a.dataset.card) B.card(a.dataset.card); else { help = !help; held = false; draw(); }
 });
 B.ready();

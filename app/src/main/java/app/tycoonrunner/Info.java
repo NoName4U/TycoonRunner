@@ -25,16 +25,20 @@ class Info extends WebView {
     static void forget() { latest = "null"; }
     /** Called from the game's own thread. */
     static void receive(String json) { latest = json; UI.post(() -> { if (current != null) current.draw(); }); }
+    /** Where the moving bars are. Not kept: a new view asks the game for everything. */
+    static void beat(String json) { UI.post(() -> { if (current != null && current.ready) current.evaluateJavascript("beat(" + JSONObject.quote(json) + ")", null); }); }
     private void draw() { if (ready) evaluateJavascript("show(" + JSONObject.quote(latest) + ")", null); }
     void steam(int color, String t) { String s = "steam('" + String.format("#%06x", color & 0xFFFFFF) + "'," + JSONObject.quote(t) + ")"; if (s.equals(steam)) return; steam = s; if (ready) evaluateJavascript(s, null); }
     void close() { on = false; if (current == this) current = null; ready = false; destroy(); }
 
     private static void game(String js) { UI.post(() -> { if (GameActivity.current != null) GameActivity.current.js(js); }); }
     private class Bridge {
-        @JavascriptInterface public void ready() { post(() -> { if (current != Info.this) return; ready = true; draw(); if (!steam.isEmpty()) evaluateJavascript(steam, null); }); }
+        @JavascriptInterface public void ready() { post(() -> { if (current != Info.this) return; ready = true; draw(); game("window.__again&&__again()"); if (!steam.isEmpty()) evaluateJavascript(steam, null); }); }
         @JavascriptInterface public void budget(String lab, int v) { game("__budget('" + ("hw".equals(lab) ? "hw" : "rnd") + "'," + v + ")"); }
         @JavascriptInterface public void report(String id) { game("__report(" + JSONObject.quote(id) + ")"); }
         @JavascriptInterface public void card(String id) { game("__card(" + JSONObject.quote(id) + ")"); }
+        /** A tap on the copy of a mod's panel. */
+        @JavascriptInterface public void panel(String id, int n, String text) { game("__panel(" + JSONObject.quote(id) + "," + n + "," + JSONObject.quote(text) + ")"); }
         @JavascriptInterface public void open(String page) { post(() -> { if (current == Info.this) app.openFromInfo(page); }); }
     }
     private class Client extends WebViewClient {

@@ -30,6 +30,7 @@ public class GameActivity extends Activity implements Choreographer.FrameCallbac
         getWindow().getAttributes().layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
         WebView.setWebContentsDebuggingEnabled((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0);
         android.content.pm.PackageInfo wv = WebView.getCurrentWebViewPackage(); store.log("--- start, " + Build.MODEL + ", Android " + Build.VERSION.RELEASE + ", WebView " + (wv == null ? "?" : wv.versionName) + ", display " + getWindowManager().getDefaultDisplay().getDisplayId() + " at " + getWindowManager().getDefaultDisplay().getRefreshRate() + " Hz");
+        backUp(false);
         web = new WebView(this); web.setBackgroundColor(Color.BLACK); web.setDefaultFocusHighlightEnabled(false);
         WebSettings s = web.getSettings(); s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true); s.setMediaPlaybackRequiresUserGesture(false);
         s.setUseWideViewPort(true); s.setLoadWithOverviewMode(true); s.setSupportZoom(false); s.setTextZoom(100); s.setAllowFileAccess(false); s.setAllowContentAccess(false);
@@ -42,6 +43,7 @@ public class GameActivity extends Activity implements Choreographer.FrameCallbac
         web.addOnLayoutChangeListener((v, l, t, r, bt, ol, ot, or, ob) -> { if (r - l != or - ol || bt - t != ob - ot) { boolean first = or == ol; store.log("size " + (r - l) + "x" + (bt - t) + " viewport " + viewportWidth()); cx = (r - l) / 2f; cy = (bt - t) / 2f; if (first) web.loadUrl(ORIGIN + "/game/defaultBrowser.html"); else web.evaluateJavascript("window.__setViewport&&__setViewport(" + viewportWidth() + ")", null); } });
         immersive();
     }
+    private void backUp(boolean daily) { Store s = store; new Thread(() -> { try { Backups b = s.backups(); if (daily ? b.daily(System.currentTimeMillis()) : b.make(System.currentTimeMillis())) s.log("saves backed up, " + b.list().size() + " copies, " + b.size() / 1024 + " KB"); } catch (Exception e) { s.log("backup failed " + e); } }).start(); }
     /** The game needs at least 1024x768 CSS pixels, so lay out at that size and let the WebView scale it. */
     private int viewportWidth() { int w = Math.max(1, web.getWidth()), h = Math.max(1, web.getHeight()); return Math.max(1024, Math.round(768f * w / h)); }
     private void immersive() {
@@ -72,7 +74,7 @@ public class GameActivity extends Activity implements Choreographer.FrameCallbac
         FrameLayout.LayoutParams at = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END); at.setMargins(p, p, (int) (20 * d), (int) (20 * d)); popup = l; frame.addView(l, 1, at); l.setAlpha(0); l.animate().alpha(1).setDuration(200); l.announceForAccessibility(t.getText() + ", unlocked on Steam");
         l.postDelayed(() -> { frame.removeView(l); popup = null; announce(); }, 5000);
     }
-    @Override protected void onStop() { super.onStop(); onScreen = false; placeKeyboard(); if (time != null) { time.stop(); time = null; } if (web != null) { web.onPause(); web.pauseTimers(); } }
+    @Override protected void onStop() { super.onStop(); onScreen = false; placeKeyboard(); if (time != null) { time.stop(); time = null; } if (web != null) { web.onPause(); web.pauseTimers(); backUp(true); } }
     @Override protected void onStart() { super.onStart(); onScreen = true; chooseKeyboard(); placeKeyboard(); if (web != null) { countTime(); web.resumeTimers(); web.onResume(); } }
     @Override protected void onDestroy() { typing = null; placeKeyboard(); if (current == this) current = null; if (web != null) { ((ViewGroup) web.getParent()).removeView(web); web.resumeTimers(); web.destroy(); web = null; } super.onDestroy(); }
     @Override public void onBackPressed() { js(keyboard != null ? "__typed()" : "__back()"); }
@@ -133,6 +135,9 @@ public class GameActivity extends Activity implements Choreographer.FrameCallbac
         /** Whether the other screen is showing the sales and lab panels. */
         @JavascriptInterface public boolean infoOn() { return Info.on; }
         @JavascriptInterface public void info(String json) { Info.receive(json); }
+        @JavascriptInterface public void beat(String json) { Info.beat(json); }
+        /** Whether to show the frame rate. */
+        @JavascriptInterface public boolean fps() { return MainActivity.fpsOn(GameActivity.this); }
         @JavascriptInterface public void quit() {
             boolean upload = MainActivity.cloudOn(GameActivity.this) && new SteamAccount(GameActivity.this).saved() && MainActivity.cloud(store).pending();
             runOnUiThread(() -> { leaving = true; int back = MainActivity.cameFrom; MainActivity.cameFrom = -1; if (upload || back >= 0) try { MainActivity.open(GameActivity.this, back); } catch (RuntimeException e) { store.log("start screen can't come back: " + e); } finishAndRemoveTask(); });
@@ -149,6 +154,7 @@ public class GameActivity extends Activity implements Choreographer.FrameCallbac
         @Override public void done() { js("__typed()"); }
     };
     /** While the app's own keyboard is in use, this window has nothing to do with Android's, so that can't open here. */
+    void showFps() { if (web != null) web.evaluateJavascript("window.__fps&&__fps(" + MainActivity.fpsOn(this) + ")", null); }
     void chooseKeyboard() { int f = WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM; if (MainActivity.ownKeyboard(this)) {
             if (web != null) ((android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(web.getWindowToken(), 0);
             getWindow().addFlags(f);

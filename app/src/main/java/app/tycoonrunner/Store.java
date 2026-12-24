@@ -61,6 +61,7 @@ final class Store {
             for (String d : new String[]{"original", "replaced", "cloud-replaced"}) { File[] fs = new File(cloudDir(), d).listFiles(); if (fs != null) for (File f : fs) { z.putNextEntry(new ZipEntry("steam-cloud-" + d + "/" + f.getName())); Files.copy(f.toPath(), z); z.closeEntry(); } }
         }
     }
+    Backups backups() { return new Backups(saves, new File(ctx.getFilesDir(), "backups"), this); }
     File cloudDir() { return new File(ctx.getFilesDir(), "cloud"); }
     Mods mods() { return new Mods(new File(game, "mods_ws"), new File(ctx.getFilesDir(), "workshop"), ctx.getCacheDir()); }
 

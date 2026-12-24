@@ -14,6 +14,8 @@ With a Steam sign-in, **Workshop mods** browses the Workshop and adds mods, and 
 
 On a device with two screens, **Game info on the other screen** in Settings moves the sales, lab and trend panels to the screen the game isn't using. It is off unless you turn it on.
 
+Your saves are copied when you open the game, if they've changed. **Automatic backups** in Settings lists the last 5 copies (up to 20 MB in all) and can put one back. They are deleted with the app, so use **Back up saves** to keep a copy elsewhere.
+
 The app checks this repo for new releases when it opens. Android asks you to confirm each update.
 
 ## How it works
@@ -30,6 +32,7 @@ The PC game is HTML and JavaScript. `GameActivity` serves the imported folder to
   a second device joins. If both sides changed, the player chooses, and the replaced side is copied first. Saves under a running game are never changed.
 - `Screen.java` holds the look the app's own screens share: pure black for OLED, with a white outline on whatever the controller has selected.
 - `Info.java` and `assets/info.html` draw the game's panels on the second screen. `shim.js` sends them what to draw, and hides the originals only while that screen is showing.
+- `Backups.java` makes, limits and restores the automatic save backups.
 - `Keyboard.java` is the app's own keyboard, for touch and controllers. `shim.js` opens it when a text box is tapped or the game selects one, and makes the edits.
 - `PlayTime.java` tells Steam the game is running, only while it is on screen. Playing in two places signs an account off, so it waits while the
   account is in a game elsewhere.

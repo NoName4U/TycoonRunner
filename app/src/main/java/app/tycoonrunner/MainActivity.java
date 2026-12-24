@@ -14,7 +14,7 @@ import java.util.concurrent.*;
 /** Start screen, settings and achievements. While the game is on one screen, this shows its Steam status on the other. */
 public class MainActivity extends Screen implements DisplayManager.DisplayListener {
     static final int ZIP = 1, FOLDER = 2, MOD = 3, SAVES_IN = 4, SAVES_OUT = 5, LOG = 6;
-    private static final int HOME = 0, SETTINGS = 1, ACHIEVEMENTS = 2, CONTROLS = 3, ABOUT = 4;
+    private static final int HOME = 0, SETTINGS = 1, ACHIEVEMENTS = 2, CONTROLS = 3, ABOUT = 4, BACKUPS = 5;
     interface Job { String run() throws Exception; }
     private Store store; private LinearLayout list; private ScrollView scroll; private TextView status; private boolean busy; private Updater.Release update; private SteamAccount account; private Thread worker; private SharedPreferences settings;
     private int page = HOME, drawn = -1; private Achievements.State achieved; private final Handler ui = new Handler(Looper.getMainLooper());
@@ -33,7 +33,7 @@ public class MainActivity extends Screen implements DisplayManager.DisplayListen
     @Override protected void onStop() { super.onStop(); started = false; if (shown == this) shown = null; moved(); hideInfo(); ui.removeCallbacks(tick); }
     @Override protected void onResume() { super.onResume(); upload(); }
     @Override public void onConfigurationChanged(android.content.res.Configuration c) { super.onConfigurationChanged(c); draw(); }
-    @Override public void onBackPressed() { if (keyboard != null) { GameActivity.current.onBackPressed(); return; } if (info != null) return; if (busy || page == HOME) super.onBackPressed(); else go(page == CONTROLS || page == ABOUT ? SETTINGS : HOME); }
+    @Override public void onBackPressed() { if (keyboard != null) { GameActivity.current.onBackPressed(); return; } if (info != null) return; if (busy || page == HOME) super.onBackPressed(); else go(page == CONTROLS || page == ABOUT || page == BACKUPS ? SETTINGS : HOME); }
     @Override public void onDisplayAdded(int i) { draw(); }
     @Override public void onDisplayRemoved(int i) { draw(); }
     @Override public void onDisplayChanged(int i) { }
@@ -97,7 +97,7 @@ public class MainActivity extends Screen implements DisplayManager.DisplayListen
         if (busy) return;
         View f = list.findFocus(); Object at = f == null ? null : f.getTag(); int y = drawn == page ? scroll.getScrollY() : 0; CharSequence said = status != null && drawn == page ? status.getText() : "";
         list.removeAllViews(); java.util.Arrays.fill(says, null); gameWasOn = playing(); if (page == ACHIEVEMENTS && achieved == null) page = HOME;
-        switch (page) { case SETTINGS: header("Settings"); settings(); break; case ACHIEVEMENTS: header(achieved.unlocked() + " of " + achieved.items.size() + " achievements"); achievements(); break; case CONTROLS: header("Controls"); controls(); break; case ABOUT: header("About and credits"); about(); break; default: home(); }
+        switch (page) { case SETTINGS: header("Settings"); settings(); break; case ACHIEVEMENTS: header(achieved.unlocked() + " of " + achieved.items.size() + " achievements"); achievements(); break; case BACKUPS: header("Automatic backups"); backups(); break; case CONTROLS: header("Controls"); controls(); break; case ABOUT: header("About and credits"); about(); break; default: home(); }
         drawn = page; showInfo(); tell(said.toString()); scroll.post(() -> scroll.scrollTo(0, y)); View v = at == null ? null : list.findViewWithTag(at); if (v == null) v = list.findViewWithTag("first"); if (v != null) v.requestFocus();
     }
     private void header(String t) {
@@ -165,14 +165,14 @@ public class MainActivity extends Screen implements DisplayManager.DisplayListen
             if (ready) item(a, "Test achievement unlocking", "Doesn't earn or change anything", null, () -> achievements(true));
             item(a, "Sign out", "", null, () -> { account.forget(); settings.edit().remove("ach_have").remove("ach_all").remove("synced_at").remove("last_play").apply(); achieved = null; draw(); tell("Signed out. To also remove this device from your account, open Steam Guard in the Steam app and check Authorized Devices."); });
         } else item(a, "Sign in", "For saves, mods, play time and achievements", null, () -> run(false, () -> { say("Connecting to Steam…"); try (Steam s = Steam.connect()) { signIn(s, "Cancel"); } return "Signed in to Steam."; }));
-        if (ready) { group(a, "Saves"); item(a, "Back up saves", "", null, () -> pick(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/zip").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE, "tycoon-saves.zip"), SAVES_OUT)); item(a, "Import saves", "A backup, or your PC's .localstorage file", null, () -> open(SAVES_IN)); }
-        group(b, "Game"); if (ready && twoScreens()) item(b, "Game info on the other screen", "Sales and labs move off the game screen", infoWanted(this), () -> flip("other", infoWanted(this), "While you play, sales and labs show on the screen the game isn't using.", "Sales and labs stay on the game screen.")); if (ready) item(b, "Tycoon Runner keyboard", "Works with touch and the controller", ownKeyboard(this), () -> flip("keyboard", ownKeyboard(this), "Text boxes in the game open Tycoon Runner's keyboard.", "Text boxes in the game open Android's keyboard.")); item(b, ready ? "Update game from Steam" : "Download from Steam", "", null, this::steam); item(b, "Import game from a zip", "", null, () -> open(ZIP)); item(b, "Import game from a folder", "", null, this::folder); if (ready) item(b, "Add a mod from a zip", "", null, () -> open(MOD));
+        if (ready) { group(a, "Saves"); item(a, "Back up saves", "", null, () -> pick(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/zip").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE, "tycoon-saves.zip"), SAVES_OUT)); item(a, "Import saves", "A backup, or your PC's .localstorage file", null, () -> open(SAVES_IN)); item(a, "Automatic backups", held(store.backups()), null, () -> go(BACKUPS)); }
+        group(b, "Game"); if (ready && twoScreens()) item(b, "Game info on the other screen", "Sales and labs move off the game screen", infoWanted(this), () -> flip("other", infoWanted(this), "While you play, sales and labs show on the screen the game isn't using.", "Sales and labs stay on the game screen.")); if (ready) item(b, "Tycoon Runner keyboard", "Works with touch and the controller", ownKeyboard(this), () -> flip("keyboard", ownKeyboard(this), "Text boxes in the game open Tycoon Runner's keyboard.", "Text boxes in the game open Android's keyboard.")); if (ready) item(b, "Show frame rate", "", fpsOn(this), () -> flip("fps", fpsOn(this), "The frame rate shows in the corner of the game.", "The frame rate is hidden.")); item(b, ready ? "Update game from Steam" : "Download from Steam", "", null, this::steam); item(b, "Import game from a zip", "", null, () -> open(ZIP)); item(b, "Import game from a folder", "", null, this::folder); if (ready) item(b, "Add a mod from a zip", "", null, () -> open(MOD));
         group(b, "App"); if (update != null) item(b, "Update to " + update.version, "", null, this::update); else { LinearLayout l = row("Check for updates", "", null, "You have " + Updater.current(this), () -> { if (!busy) run(false, () -> { update = Updater.check(this); return update == null ? "You have the latest version." : "Version " + update.version + " is available."; }); }); b.addView(l, wide()); b.addView(rule()); }
         item(b, "Controls", "", null, () -> go(CONTROLS)); item(b, "Save diagnostic log", "", null, () -> pick(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("text/plain").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE, "tycoon-log.txt"), LOG)); item(b, "About and credits", "", null, () -> go(ABOUT));
     }
     private void group(LinearLayout to, String t) { TextView v = bold(t, 14, ORANGE); v.setPadding(dp(10), dp(16), 0, dp(4)); to.addView(v); }
     private void item(LinearLayout to, String t, String note, Boolean on, Runnable r) { to.addView(row(t, note, on, "", () -> { if (!busy) r.run(); }), wide()); to.addView(rule()); }
-    private void flip(String key, boolean was, String on, String off) { settings.edit().putBoolean(key, !was).apply(); if (key.equals("keyboard") && GameActivity.current != null) GameActivity.current.chooseKeyboard(); draw(); tell((was ? off : on) + (playing() && !key.equals("cloud") && !key.equals("other") && !key.equals("keyboard") ? " This starts the next time you open the game." : "")); }
+    private void flip(String key, boolean was, String on, String off) { settings.edit().putBoolean(key, !was).apply(); if (key.equals("keyboard") && GameActivity.current != null) GameActivity.current.chooseKeyboard(); if (key.equals("fps") && GameActivity.current != null) GameActivity.current.showFps(); draw(); tell((was ? off : on) + (playing() && !key.equals("cloud") && !key.equals("other") && !key.equals("keyboard") && !key.equals("fps") ? " This starts the next time you open the game." : "")); }
 
     private void achievements() {
         ProgressBar p = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal); p.setMax(achieved.items.size()); p.setProgress(achieved.unlocked()); p.setProgressTintList(android.content.res.ColorStateList.valueOf(GREEN)); p.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(0xFFBFB2A3)); p.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO); list.addView(p, gap(8));
@@ -182,6 +182,14 @@ public class MainActivity extends Screen implements DisplayManager.DisplayListen
     }
     /** Can be selected, so the controller can scroll through a long list. */
     private void entry(LinearLayout to, String t, String about) { LinearLayout l = row(t, about, null, "", () -> { }); l.setClickable(false); to.addView(l, wide()); to.addView(rule()); }
+    private String size(long n) { return android.text.format.Formatter.formatShortFileSize(this, n); }
+    private String held(Backups b) { int n = b.list().size(); return n == 0 ? "None yet" : n + (n == 1 ? " backup, " : " backups, ") + size(b.size()); }
+    private void backups() {
+        Backups b = store.backups(); TextView t = text("Your saves are copied when you open the game, if they've changed. The last " + Backups.KEEP + " copies are kept, up to " + (Backups.ROOM >> 20) + " MB in all. Uninstalling the app deletes them; use Back up saves to keep a copy elsewhere.", 15, TEXT); t.setPadding(dp(10), dp(8), dp(10), dp(8)); list.addView(t, wide());
+        group(list, held(b)); for (java.io.File f : b.list()) { String when = java.time.format.DateTimeFormatter.ofLocalizedDateTime(java.time.format.FormatStyle.MEDIUM, java.time.format.FormatStyle.SHORT).format(java.time.Instant.ofEpochMilli(Backups.time(f)).atZone(java.time.ZoneId.systemDefault())), in = describe(Backups.general(f));
+            item(list, when + ", " + size(f.length()), in, null, () -> new AlertDialog.Builder(this).setTitle("Go back to this backup?").setMessage(when + "\n" + in + "\n\nIt replaces all your current saves, which are backed up first." + (playing() ? " The game will close, and anything since its last save is lost." : "") + (cloudOn(this) && account.saved() ? " Steam Cloud gets these saves the next time it syncs." : ""))
+                .setPositiveButton("Restore", (x, w) -> run(true, () -> { store.backups().restore(f, System.currentTimeMillis()); return "Saves restored. The ones you had are in the newest backup."; })).setNegativeButton("Cancel", null).show()); }
+    }
     private void controls() { group(list, "In the game"); String[] c = {"Left stick", "Moves the pointer", "D-pad", "Jumps between buttons", "A", "Clicks. Hold it to drag", "B", "Goes back", "Start", "Opens the menu", "Right stick", "Scrolls", "L1 and R1", "Change room"}; for (int i = 0; i < c.length; i += 2) entry(list, c[i], c[i + 1]);
         group(list, "On the keyboard"); String[] k = {"Left stick or D-pad", "Chooses a key", "A", "Types it", "B", "Deletes", "X", "Space", "Y", "Capitals. Press twice to keep them on", "L1 and R1", "Move through the text", "Start", "Done"}; for (int i = 0; i < k.length; i += 2) entry(list, k[i], k[i + 1]); }
     private void about() {
@@ -235,6 +243,7 @@ public class MainActivity extends Screen implements DisplayManager.DisplayListen
     static String device() { return "Tycoon Runner (" + Build.MODEL + ")"; }
     static boolean cloudOn(Context c) { return c.getSharedPreferences("settings", MODE_PRIVATE).getBoolean("cloud", true); }
     static boolean visibleOn(Context c) { return c.getSharedPreferences("settings", MODE_PRIVATE).getBoolean("visible", false); }
+    static boolean fpsOn(Context c) { return c.getSharedPreferences("settings", MODE_PRIVATE).getBoolean("fps", false); }
     static boolean hoursOn(Context c) { return c.getSharedPreferences("settings", MODE_PRIVATE).getBoolean("hours", true); }
     static Cloud cloud(Store s) { return new Cloud(s.saves, s.cloudDir()); }
     private boolean online() { return getSystemService(android.net.ConnectivityManager.class).getActiveNetwork() != null; }
