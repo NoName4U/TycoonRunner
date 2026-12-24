@@ -34,7 +34,7 @@ Turn on **Game info on the other screen** in Settings to move sales, labs and tr
 
 ### Mods
 The second screen matches the look of the original game and these mods:
-- **[TAG Mod](https://steamcommunity.com/sharedfiles/filedetails/?id=902903884)**, light and dark.
+- **[TAG Mod](https://steamcommunity.com/sharedfiles/filedetails/?id=1527391789)**, light and dark.
 - **[Ultimate Tycoon BETA](https://steamcommunity.com/sharedfiles/filedetails/?id=3816636242)**, in its Classic, Modern and Dark themes, with its own devices, Desk and Game report. Its author asks you to turn TAG Mod off when you use it.
 
 Other mods can be added too, but how well each one works depends on the mod.
